@@ -1,6 +1,6 @@
 //=========================================================
 // Pilot bot brain
-// Drives managed bots (see _pilotbots_manager.nut) through the native BotSetInput/BotPressButtons
+// Drives managed bots (see _pilotbots_botmanager.nut) through the native BotSetInput/BotPressButtons
 // usercmd injection and NavFindPath node-graph pathfinding provided by R1Delta.
 //=========================================================
 
@@ -75,6 +75,13 @@ const BOT_RODEO_REACTION_MIN	= 0.5	// time before hopping out to shoot the rider
 const BOT_RODEO_REACTION_MAX	= 1.2
 const BOT_RODEO_SMOKE_GRACE		= 0.7	// ...plus this when a charged electric smoke gets the first try
 const BOT_RODEO_SMOKE_RETRY		= 3.0
+// A rider on while an enemy titan is on us: hopping out there just hands that titan a pilot on
+// foot. Finish the fight (when winning) or back off out of its sight, then hop out (see UpdateRodeoDefense).
+const BOT_RODEO_FIGHT_DIST		= 3000		// an enemy titan in sight this close is a fight still going on (integer: Get*ArrayEx radius)
+const BOT_RODEO_FIGHT_MEMORY	= 1.5		// a titan target seen this recently still counts, even with no line on it now
+const BOT_RODEO_FIGHT_MARGIN	= 0.1		// stay and fight when the enemy titan's health is at most ours plus this
+const BOT_RODEO_RETREAT_MIN		= 2.0		// one leg of backing off (renewed while that titan is still in sight)
+const BOT_RODEO_RETREAT_MAX		= 3.5
 const BOT_RODEO_AIM_DEPTH		= 0.35	// rider aims this far from the hatch towards the titan's center (the hatch hitbox)
 const BOT_TITAN_RIDER_BIAS		= 0.7	// in a titan: a pilot riding a friendly titan is picked over others at up to 1.4x the distance
 const BOT_RIDER_HELP_DIST		= 1800.0	// on foot: an enemy riding a friendly titan this close is gone after...
@@ -124,7 +131,11 @@ const BOT_TITAN_CALL_SAFE_DIST	= 800.0	// don't stand still calling a titan with
 const BOT_TITAN_BALANCE_CHECK	= 3.0	// titans out on each team counted this often while a titan is ready
 const BOT_TITAN_LEAD_HOLD		= 2		// our team has this many more titans out than theirs: hold the call...
 const BOT_TITAN_LEAD_HOLD_MAX	= 60.0	// ...for at most this long after the meter filled
-const BOT_EJECT_HEALTH_FRAC		= 0.15
+// Ejecting only once doomed (the red health bar): the old 15% of normal health check ejected out of
+// a titan that still had its whole doomed health left to fight with. Doomed health drains in ~6 s.
+const BOT_EJECT_DOOMED_FRAC		= 0.35	// doomed: eject when doomed health falls below this...
+const BOT_EJECT_DOOMED_DELAY_MIN	= 0.6	// ...or this long after the titan got doomed, whichever comes first
+const BOT_EJECT_DOOMED_DELAY_MAX	= 2.5
 const BOT_WALL_CHECK_DIST		= 72.0
 
 // Exploration
@@ -210,6 +221,19 @@ const BOT_HOLD_MOVE_SCALE		= 0.4		// slow side steps while holding (keeps the sp
 const BOT_UNDER_FIRE_MIN		= 1.0		// after taking a hit, dodge for this long before settling again
 const BOT_UNDER_FIRE_MAX		= 2.0
 const BOT_ADS_MIN_DIST			= 450.0		// hipfire inside this, aim down sights beyond it
+// Kraber (mp_weapon_sniper): one slow, heavy round per bolt, useless from the hip, and a miss leaves
+// the bot wide open. Always through the scope, a steadier hand than with other guns, and one
+// deliberate shot once the crosshair has settled on the target (see UpdateSniperFiring); a pilot
+// or grunt up close gets the sidearm instead.
+const BOT_SNIPER_CLASS			= "mp_weapon_sniper"
+const BOT_SNIPER_AIM_ERROR_SCALE	= 0.35		// aim error with it (scoped)
+const BOT_SNIPER_HIT_RADIUS		= 14.0		// the shot goes when the aim is within this many units of the aim point...
+const BOT_SNIPER_MIN_ANGLE		= 0.6		// ...(as an angle, never tighter than this)...
+const BOT_SNIPER_SETTLE_TIME	= 0.2		// ...and has stayed close to it this long
+const BOT_SNIPER_NEAR_SCALE		= 3.0		// "close to it": within this many times that angle
+const BOT_SNIPER_FORCE_TIME		= 1.2		// held close this long without settling: shoot anyway
+const BOT_SNIPER_CLOSE_DIST		= 550.0		// a pilot or grunt in sight this close: sidearm out
+const BOT_SNIPER_CLOSE_HOLD		= 2.5		// ...for at least this long
 const BOT_ADS_PROBE_CHECKS		= 15		// failed checks before giving up on an ADS button candidate
 
 // Aim: an error offset that's rolled when a target is picked up and then settles while tracking,
@@ -251,6 +275,8 @@ const BOT_TITAN_ORDNANCE_PILOT_SKIP	= 3.0		// a lost pilot roll holds the ordnan
 const BOT_TITAN_ORDNANCE_LOCK_REPORT	= 6.0	// Slaved Warheads wanted this long without ever locking: logged once
 const BOT_TITAN_SLAVED_LOCK_TIME	= 1.5	// Slaved Warheads: target this long in front of us without the game's lock, then it's set from script...
 const BOT_TITAN_SLAVED_LOCK_ANGLE	= 15.0	// ...counting only while it's within this many degrees of our view
+const BOT_TITAN_MTM_LOCK_TIME	= 0.45	// Multi-Target Missiles: one lock per this much hold (built from script, see UpdateTitanOrdnance)
+const BOT_TITAN_ORDNANCE_FIRE_WINDOW	= 0.6	// after the press / release, the lock is kept up this long for the shot to use it
 // Projectile speeds (units/s) for leading shots; weapons not listed are treated as hitscan.
 // From the weapon scripts (PROJECTILE_SPEED, missileSpeed, ...).
 const BOT_LEAD_MAX_TIME			= 1.2		// never lead further ahead than this
@@ -749,8 +775,15 @@ const BOT_SIDEARM_SWAP_DIST		= 700.0
 const BOT_SIDEARM_HOLD_TIME		= 3.0		// kept out this long, then back to the primary (which reloads)...
 const BOT_SIDEARM_SWAP_COOLDOWN	= 8.0		// ...and not swapped again this soon (time for that reload)
 
+const BOT_DEFAULT_LETHALITY		= 1		// delta_bot_difficulty's default (normal)...
+const BOT_FO_DEFAULT_LETHALITY	= 3		// ...and the default with Frontier Overhaul (very high, see GetBotSkill)
+const BOT_CAPTAIN_LETHALITY		= 4		// elite, captain bots only (see GetBotSkill)
+const BOT_WATCHDOG_INTERVAL	= 3.0	// BotThinkWatchdog looks this often...
+const BOT_WATCHDOG_GRACE		= 4.0	// ...and restarts a bot that has been without a think thread this long
+
 // Capture Point (Hardpoint Domination), see UpdateCapturePoint: each bot picks one of the points to
 // take or hold, by what it's worth to the team, how far it is and how many teammates already go there.
+const BOT_CP_TITAN_CLEAR_DIST	= 1100.0	// a titan that isn't needed at its point (ours, nobody on it) stays this far from it: it blocks the way in
 const BOT_CP_PICK_MIN			= 6.0		// the pick is judged again this often...
 const BOT_CP_PICK_MAX			= 10.0
 const BOT_CP_SCORE_NEUTRAL		= 100.0		// nobody's point: grab it
@@ -761,6 +794,11 @@ const BOT_CP_CROWD_PENALTY		= 20.0		// per teammate already going there (or stan
 const BOT_CP_STICK_BONUS		= 25.0		// the point we're already going to
 const BOT_CP_BIAS_MAX			= 20.0		// per-life taste for each point, so the team doesn't move as one
 const BOT_CP_LEASH_DIST			= 900.0		// this close to its point a bot stays on it: no chasing, roaming or vantage holds
+const BOT_CP_TITAN_EXIT_DIST	= 700.0		// a titan this close to a point it has to take gets out and takes it on foot...
+const BOT_CP_FOOT_DIST			= 1600.0	// ...and the pilot stays out while within this of it
+const BOT_FOOT_MAX_TIME			= 75.0		// on foot for a task this long without finishing: back in the titan...
+const BOT_FOOT_BLOCK_TIME		= 60.0		// ...and no new try for this long
+const BOT_FOOT_ENEMY_DIST		= 1400.0	// a titan doesn't get out with an enemy in sight this close
 const BOT_CP_LEASH_PULL			= 0.8		// fighting off the point this close to it: pulled back onto it
 const BOT_CP_HOLD_RADIUS		= 200.0		// on the point: move between spots this far around it...
 const BOT_CP_SPOT_TIME_MIN		= 2.0		// ...a new one this often (a still target is an easy one)
@@ -793,12 +831,22 @@ const BOT_IN_OFFHAND_TACTICAL	= 0x1000000
 // the dash keys are bound to +dodge on the client (cl_player.nut SetAbilityBinding), and server.dll's
 // jump/dodge movement code starts a dash on a fresh press of 0x20000000 (IN_SPEED does nothing there).
 const BOT_IN_DODGE				= 0x20000000
+// Titan core: +offhand3, bit 25 (client.dll has +offhand1..4 for bits 23..26, no +offhand0: 0x4000000
+// was +offhand4 and did nothing). In a titan the client binds ability 1 (V, "+ability 1" in
+// config_default_pc.cfg) to +offhand3 (cl_player.nut SetAbilityBinding).
+const BOT_IN_OFFHAND_CORE		= 0x2000000
+const BOT_TITAN_CORE_RETRY		= 1.0	// a press that didn't start the core: try again after this
+const BOT_TITAN_CORE_MAX_FAILS	= 3		// presses in a row that started nothing: give up for this life (logged)
+const BOT_TITAN_CORE_LOW_HEALTH	= 0.5	// below this, the core goes off against anything in sight
+const BOT_TITAN_CORE_DASH_SCALE	= 0.3	// dash cooldown while the core runs (Dash Core: endless dashes)
 
 // Melee goes through the same script callback code calls on +melee (CodeCallback_OnMeleePressed).
 const BOT_PILOT_MELEE_RANGE		= 90.0	// kick range is 75, more with momentum
 const BOT_TITAN_MELEE_RANGE		= 280.0	// TITAN_AIMASSIST_MELEE_ATTACK_RANGE is 300
 const BOT_PILOT_MELEE_RUSH_DIST	= 250.0	// inside this, stop strafing and close in for the kick
 const BOT_TITAN_MELEE_RUSH_DIST	= 450.0
+const BOT_TITAN_LONG_RANGE_MIN	= 650.0	// a titan gun whose range band starts this far out is long-range (40mm, railgun, charge cannon)
+const BOT_TITAN_MARKSMAN_WOBBLE	= 0.3	// ...and with one, an elite titan's own movement shakes its aim this much as usual
 const BOT_MELEE_COOLDOWN		= 1.2
 const BOT_MELEE_HIT_DELAY		= 0.15	// into the swing before the hit is checked (see BotMeleeFollowUp)
 const BOT_MELEE_SWING_TIME		= 0.6	// window in which a swing can still connect
@@ -807,6 +855,13 @@ const BOT_MELEE_BLOCK_MIN		= 5.0	// ...for this long, fighting with the gun inst
 const BOT_MELEE_BLOCK_MAX		= 8.0
 const BOT_MELEE_TITAN_CLEARANCE	= 220.0	// on foot: no kick with an enemy titan this close (the kick cone would land on it)
 const BOT_RUSH_TITAN_CLEARANCE	= 400.0	// ...and no rushing in at a pilot when we or it are this close to one
+// Suicide spectres (Frontier Overhaul and stock): a kick sets them off (they blow up on damage) and they
+// run at us to blow up anyway. Never meleed; shot from range, backing off from them.
+const BOT_SUICIDE_MELEE_CLEARANCE	= 260	// (int: GetNPCArrayEx radius) no kick/punch with one this close (the melee cone picks whatever is in front)
+const BOT_SUICIDE_KEEP_DIST			= 650.0	// on foot, keep at least this far from one (blast radius 400)
+const BOT_SUICIDE_KEEP_DIST_TITAN	= 700.0	// from a titan (1500 titan damage per blast in Frontier Overhaul)
+const BOT_SUICIDE_THREAT_DIST		= 1100.0	// inside this, one is the first thing to shoot...
+const BOT_SUICIDE_TARGET_BIAS		= 0.3		// ...its score scaled by this (lower = picked first)
 const BOT_TITAN_DASH_COOLDOWN_MIN	= 1.6
 const BOT_TITAN_RIDER_DASH_BLOCK	= 1.5		// no titan dash this long after an enemy rider got off (the hull throws a pilot still against it)
 const BOT_TITAN_DASH_COOLDOWN_MAX	= 3.2
@@ -869,6 +924,62 @@ const BOT_CLOAK_MOVING_SPEED	= 250.0		// moving faster than this (sprint, wallru
 const BOT_CLOAK_MOVING_SCALE	= 1.6		// ...and it's seen this much farther
 const BOT_CLOAK_ATTACKER_SCALE	= 2.5		// one that just shot us (BOT_CLOAK_ATTACKER_TIME) gives itself away this much farther
 const BOT_CLOAK_ATTACKER_TIME	= 1.0
+const BOT_CLOAK_SWAT_DIST		= 200.0		// a titan only swats at a cloaked pilot this close (see FindRodeoThreat)
+// Electric smoke (titan tactical): blocks a bot's sight like it blocks a player's. Clouds are noted when one
+// goes off (ElectricSmokescreen wrapper) or when a bot takes smoke damage. See IsSmokeBetween.
+// Frontier Defense (coop): the bots are the players' squad against the AI waves (see GetDefenseGoal).
+const BOT_FD_PICK_INTERVAL		= 1.0		// how often the threat to go after is picked again
+const BOT_FD_HARVESTER_WEIGHT	= 0.5		// threat score: its distance to us + this x its distance to the harvester (go meet them)
+const BOT_FD_CLAIM_PENALTY		= 0.4		// each teammate bot already on a threat makes it look this much farther
+const BOT_FD_TITAN_ON_FOOT		= 1.6		// on foot without an anti-titan weapon, titans look this much farther
+// Team coordination (UpdateDefenseCoordination): squads sent after the priority targets.
+const BOT_FD_ASSIGN_INTERVAL	= 0.75
+// From this wave on (harder waves: titans reach the harvester), defenders are kept on what attacks it.
+// Waves before it play as before (a version that stayed near the harvester early lost wave 1).
+const BOT_FD_DEFEND_FROM_WAVE	= 4
+const BOT_FD_DEFEND_RADIUS		= 1500.0	// enemies this close to the harvester are attacking it...
+const BOT_FD_DEFEND_PER_ENEMY	= 3			// ...one defender, a second once there are this many
+const BOT_FD_DEFEND_MAX			= 2
+const BOT_FD_ATTACKED_TIME		= 4.0		// the harvester losing shield/health counts as under attack this long
+const BOT_FD_MORTAR_SQUAD		= 2			// bots sent after each mortar titan (they shell the harvester from far out)
+const BOT_FD_NUKE_SQUAD			= 2			// ...after each nuke titan
+const BOT_FD_NUKE_URGENT_SQUAD	= 3			// ...after one this close to the harvester
+const BOT_FD_NUKE_URGENT_DIST	= 2500.0
+const BOT_FD_SQUAD_TITAN_COST	= 0.6		// squad pick cost (distance x): a bot in a titan...
+const BOT_FD_SQUAD_AT_COST		= 1.0		// ...a pilot with an anti-titan weapon...
+const BOT_FD_SQUAD_NO_AT_COST	= 2.5		// ...a pilot without one
+const BOT_FD_ASSIGNED_BIAS		= 0.5		// target score of the bot's assigned threat (lower = picked first)
+const BOT_FD_PRIORITY_BIAS		= 0.7		// ...of any mortar / nuke titan
+const BOT_FD_NUKE_KEEP_DIST		= 900.0		// a nuke titan is fought from at least this far (never punched or ridden)
+const BOT_FD_NUKE_DOOMED_TIME	= 4.0		// a doomed nuke titan counts as a nuke about to go off this long (file.nukes)
+// Patrols between waves / with nothing to fight: along the waves' routes, out from the harvester.
+const BOT_FD_PATROL_FRAC_MIN	= 0.25		// where on a route (0 = where the waves come in, 1 = the harvester)...
+const BOT_FD_PATROL_FRAC_MAX	= 0.75
+const BOT_FD_PATROL_TIME		= 25.0		// a patrol spot not reached in this long is given up
+const BOT_FD_PATROL_HOLD_MIN	= 2.0		// at a spot: look around this long, then the next one
+const BOT_FD_PATROL_HOLD_MAX	= 5.0
+const BOT_FD_GUARD_MIN			= 600.0		// (no routes on the map: a ring around the harvester)
+const BOT_FD_GUARD_MAX			= 1600.0
+const BOT_FD_TURRET_DIST		= 1100.0	// sentry turrets go up within this of the harvester...
+const BOT_FD_TURRET_MIN_DIST	= 250.0		// ...and at least this far from it
+const BOT_FD_TURRET_CANDIDATES	= 30		// spots looked at per pick (nav nodes around the harvester)
+const BOT_FD_TURRET_VIEW_DIST	= 2000.0	// openness: how far it sees around (12 directions)
+const BOT_FD_TURRET_ROUTE_DIST	= 3500.0	// route points farther than this don't count as covered
+const BOT_FD_TURRET_GIVE_UP		= 30.0		// a spot not reached in this long is dropped for another
+const BOT_FD_TURRET_REACHED		= 90.0
+const BOT_FD_TURRET_SPACING		= 300		// (int: GetNPCArrayEx radius) and not next to another one
+const BOT_SMOKE_CLOUD_RADIUS	= 430.0		// sideways reach of the cloud from where it went off (damage radius 350 + the puffs)
+const BOT_SMOKE_CLOUD_HEIGHT	= 300.0		// it rises this high above that point...
+const BOT_SMOKE_CLOUD_BELOW		= 60.0		// ...and sinks this low
+const BOT_SMOKE_CLOUD_LIFETIME	= 7.0		// ELECTRIC_SMOKESCREEN_FX_LIFETIME_TITAN, when the call doesn't say
+const BOT_SMOKE_CLOUD_FADE		= 0.8		// the last bit of its life it's thin enough to see through
+const BOT_SMOKE_SEE_CLOSE		= 110.0		// a shape this close is made out even in the smoke
+// Above normal lethality a target the bot was already on is still tracked through the smoke for a short
+// while (shooting at where it should be, badly). Normal and below never do.
+const BOT_SMOKE_TRACK_TIME_HIGH	= 1.2		// lethality 2 (high)...
+const BOT_SMOKE_TRACK_TIME_MAX	= 2.0		// ...and 3 (very high)
+const BOT_SMOKE_AIM_ERROR_HIGH	= 4.0		// aim error while doing that (x the normal one)
+const BOT_SMOKE_AIM_ERROR_MAX	= 3.0
 const BOT_ELEVATED_TARGET_HEIGHT	= 120.0	// on foot, a target this far above us is "up there"...
 const BOT_ELEVATED_STANDOFF_SCALE	= 1.2	// ...and is fought from at least this times its height away (flat), for an angle past the roof edge...
 const BOT_ELEVATED_STANDOFF_MAX	= 900.0		// ...up to this far
@@ -905,6 +1016,7 @@ const BOT_SMOKE_STAY_RADIUS		= 120.0		// with a rider on, stay this close to whe
 function main()
 {
 	RegisterSignal( "BotStopThink" )
+	Globalize( GetBotSkill )	// the bot manager's captains (GetBotCaptainLossCount)
 
 	// Bot lethality levels: 0 = low, 1 = normal, 2 = high, 3 = very high.
 	// Level 1 must keep every value neutral (bots behave exactly as without the setting).
@@ -934,6 +1046,7 @@ function main()
 				grenadeLead = 0.0			// seconds of target velocity to lead a grenade by
 				airControl = 0.5			// 0..1: how hard the move input steers a jump on the way (see GetAirSteerInput)
 				airSteerError = 25.0		// degrees off the landing that steering can be
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 			titan = {
 				reaction = 0.75, aimError = 7.0, turnSpeed = 32.0, burst = 0.5, pause = 0.5, leadMin = 0.0, triggerAngleMax = 14.0
@@ -946,6 +1059,14 @@ function main()
 				vortexCooldownScale = 1.5
 				rodeoReactionScale = 1.5
 				rangeJitter = 0.3			// fraction of the preferred range rolled off per pick
+				dashTravelChance = BOT_TITAN_DASH_TRAVEL_CHANCE	// % per try, see UpdateTitanDash
+				dashInDist = BOT_TITAN_DASH_IN_DIST
+				outnumberMargin = BOT_TITAN_OUTNUMBER_MARGIN	// back off only when this many titans down
+				coreDelay = 3.0	// seconds the core sits ready before it is used
+				meleeOnlyBelow = 0.0	// > 0: hand to hand with an enemy titan only below this health
+				longRangeAimScale = 1.0	// aim error scale with a long-range titan gun (see IsLongRangeTitanWeapon)
+				pressHealth = BOT_TITAN_PRESS_HEALTH	// go in for the punch below this target health
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 		},
 		{
@@ -970,6 +1091,7 @@ function main()
 				grenadeLead = 0.0
 				airControl = 1.0			// 0..1: how hard the move input steers a jump on the way (see GetAirSteerInput)
 				airSteerError = 10.0		// degrees off the landing that steering can be
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 			titan = {
 				reaction = 0.6, aimError = 5.0, turnSpeed = 40.0, burst = 0.6, pause = 0.4, leadMin = 0.0, triggerAngleMax = 14.0
@@ -982,6 +1104,14 @@ function main()
 				vortexCooldownScale = 1.0
 				rodeoReactionScale = 1.0
 				rangeJitter = 0.0
+				dashTravelChance = BOT_TITAN_DASH_TRAVEL_CHANCE	// % per try, see UpdateTitanDash
+				dashInDist = BOT_TITAN_DASH_IN_DIST
+				outnumberMargin = BOT_TITAN_OUTNUMBER_MARGIN	// back off only when this many titans down
+				coreDelay = 1.0	// seconds the core sits ready before it is used
+				meleeOnlyBelow = 0.0	// > 0: hand to hand with an enemy titan only below this health
+				longRangeAimScale = 1.0	// aim error scale with a long-range titan gun (see IsLongRangeTitanWeapon)
+				pressHealth = BOT_TITAN_PRESS_HEALTH	// go in for the punch below this target health
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 		},
 		{
@@ -1006,6 +1136,7 @@ function main()
 				grenadeLead = 0.0
 				airControl = 1.0			// 0..1: how hard the move input steers a jump on the way (see GetAirSteerInput)
 				airSteerError = 5.0		// degrees off the landing that steering can be
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 			// titans on high play exactly like normal
 			titan = {
@@ -1019,6 +1150,14 @@ function main()
 				vortexCooldownScale = 1.0
 				rodeoReactionScale = 1.0
 				rangeJitter = 0.0
+				dashTravelChance = BOT_TITAN_DASH_TRAVEL_CHANCE	// % per try, see UpdateTitanDash
+				dashInDist = BOT_TITAN_DASH_IN_DIST
+				outnumberMargin = BOT_TITAN_OUTNUMBER_MARGIN	// back off only when this many titans down
+				coreDelay = 1.0	// seconds the core sits ready before it is used
+				meleeOnlyBelow = 0.0	// > 0: hand to hand with an enemy titan only below this health
+				longRangeAimScale = 1.0	// aim error scale with a long-range titan gun (see IsLongRangeTitanWeapon)
+				pressHealth = BOT_TITAN_PRESS_HEALTH	// go in for the punch below this target health
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 		},
 		{
@@ -1043,6 +1182,7 @@ function main()
 				grenadeLead = 0.5
 				airControl = 1.0			// 0..1: how hard the move input steers a jump on the way (see GetAirSteerInput)
 				airSteerError = 2.0		// degrees off the landing that steering can be
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 			titan = {
 				reaction = 0.2, aimError = 1.0, turnSpeed = 90.0, burst = 1.2, pause = 0.15, leadMin = 0.9, triggerAngleMax = 6.0
@@ -1055,6 +1195,60 @@ function main()
 				vortexCooldownScale = 0.7
 				rodeoReactionScale = 0.6
 				rangeJitter = 0.0
+				dashTravelChance = BOT_TITAN_DASH_TRAVEL_CHANCE	// % per try, see UpdateTitanDash
+				dashInDist = BOT_TITAN_DASH_IN_DIST
+				outnumberMargin = BOT_TITAN_OUTNUMBER_MARGIN	// back off only when this many titans down
+				coreDelay = 0.3	// seconds the core sits ready before it is used
+				meleeOnlyBelow = 0.0	// > 0: hand to hand with an enemy titan only below this health
+				longRangeAimScale = 1.0	// aim error scale with a long-range titan gun (see IsLongRangeTitanWeapon)
+				pressHealth = BOT_TITAN_PRESS_HEALTH	// go in for the punch below this target health
+				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
+			}
+		},
+		// Elite: captains only (Frontier Overhaul, see _pilotbots_botmanager.nut), never a lobby setting.
+		{
+			level = BOT_CAPTAIN_LETHALITY
+			pilot = {
+				reaction = 0.12, aimError = 0.5, turnSpeed = 110.0, burst = 1.5, pause = 0.1, leadMin = 1.0, triggerAngleMax = 5.0
+				hopIntervalScale = 0.8
+				doubleJumpChance = 85
+				wallrunScale = 1.4
+				allowHighRoute = true
+				roofLoveScale = 1.0
+				roofLoveAdd = 0.2
+				roofSpotChanceScale = 1.3
+				roofHoldChanceAdd = 15
+				roofHoldTimeScale = 1.2
+				centerBias = 0.0
+				flankerWeight = 45
+				flankChanceScale = 1.3
+				grenadeCooldownScale = 0.5
+				grenadePilotChance = 85
+				grenadeCoverChance = 90
+				grenadeLead = 0.6
+				airControl = 1.0			// 0..1: how hard the move input steers a jump on the way (see GetAirSteerInput)
+				airSteerError = 1.5		// degrees off the landing that steering can be
+				humanTargetBias = 0.7	// target score scale for human players (lower = picked first)
+			}
+			titan = {
+				reaction = 0.1, aimError = 0.35, turnSpeed = 130.0, burst = 1.8, pause = 0.08, leadMin = 1.1, triggerAngleMax = 4.0
+				dashCooldownScale = 0.35
+				dodgeOdds = 2
+				dodgeOddsHurt = 1
+				ordnancePilotChance = 90
+				ordnanceDelayScale = 0.25
+				tacticalHealth = 0.95
+				vortexCooldownScale = 0.4
+				rodeoReactionScale = 0.4
+				rangeJitter = 0.0
+				dashTravelChance = 100
+				dashInDist = 250.0
+				outnumberMargin = 4	// back off only when this many titans down
+				coreDelay = 0.0	// seconds the core sits ready before it is used
+				meleeOnlyBelow = 0.25	// > 0: hand to hand with an enemy titan only below this health
+				longRangeAimScale = 0.4	// aim error scale with a long-range titan gun (see IsLongRangeTitanWeapon)
+				pressHealth = 0.25	// go in for the punch below this target health
+				humanTargetBias = 0.55	// target score scale for human players (lower = picked first)
 			}
 		},
 	]
@@ -1072,6 +1266,7 @@ function main()
 	}
 
 	file.brains <- {}			// bot -> brain, for team coordination
+	file.coreConfirmed <- false	// a bot's core press started a core (logged once, see UpdateTitanCore)
 	file.nav <- null			// node cache for tactical points, built on first use (see GetNavCache)
 	file.badClimbSpots <- []	// walls bots failed to climb this map: { pos, until }
 	file.badHopSpots <- []		// roof edges a hop from failed: { pos, until }
@@ -1080,6 +1275,12 @@ function main()
 	file.hasPilotNav <- "NavFindPathPilot" in getroottable()
 	if ( !file.hasPilotNav )
 		printt( "BotAI: NavFindPathPilot not available (older DLL), pilot paths may include NPC-only climbs" )
+	InstallSmokeWatch()			// electric smoke clouds, see IsSmokeBetween
+	file.fdAssign <- {}			// Frontier Defense: bot -> priority titan its squad goes after (UpdateDefenseCoordination)
+	file.fdNextAssign <- 0.0
+	file.fdWave <- -1
+	file.fdHarvesterHp <- -1.0	// harvester shield + health at the last look (under attack when it drops)
+	file.fdAttackedUntil <- 0.0
 	file.intel <- {}			// team -> { enemy -> { pos, time } }, see ReportIntel
 	file.nextIntelPing <- {}	// team -> time of the next radar-like ping
 	file.weaponRanges <- {}		// weapon class -> { near, far }
@@ -1152,6 +1353,49 @@ function main()
 	AddCallback_OnRodeoStarted( BotAI_OnRodeoStarted )
 	if ( BOT_DEBUG_SPAWN_DEATHS )
 		AddCallback_OnPlayerKilled( BotAI_DebugSpawnDeath )
+	thread BotThinkWatchdog()
+}
+
+// A living managed bot without a think thread just stands there (bots filled in mid-match were seen
+// doing that: the spawn callback missed them, or their thread ended). Every few seconds, any such bot
+// that has been brainless for a while gets BotThink started.
+function BotThinkWatchdog()
+{
+	local brainlessSince = {}
+	while ( true )
+	{
+		wait BOT_WATCHDOG_INTERVAL
+		if ( GetGameState() != eGameState.Playing )
+		{
+			brainlessSince = {}
+			continue
+		}
+		local now = Time()
+		foreach ( bot in GetPlayerArray() )
+		{
+			if ( !IsValid( bot ) || !bot.IsBot() || !IsManagedBot( bot ) )
+				continue
+			if ( !IsAlive( bot ) || bot in file.brains )
+			{
+				if ( bot in brainlessSince )
+					delete brainlessSince[ bot ]
+				continue
+			}
+			if ( !( bot in brainlessSince ) )
+			{
+				brainlessSince[ bot ] <- now
+				continue
+			}
+			if ( now - brainlessSince[ bot ] < BOT_WATCHDOG_GRACE )
+				continue
+			delete brainlessSince[ bot ]
+			local text = "BotAI: " + bot.GetPlayerName() + " was standing without a think thread, starting one"
+			printt( text )
+			if ( "PilotBots_Log" in getroottable() )
+				PilotBots_Log( text )
+			thread BotThink( bot )
+		}
+	}
 }
 
 // A bot just got on an enemy titan. The game holsters the weapon and deploys it again once the
@@ -1193,6 +1437,9 @@ function BotAI_OnPlayerDamaged( player, damageInfo )
 	if ( !IsValid( player ) || !( player in file.brains ) )
 		return
 	local attacker = damageInfo.GetAttacker()
+	// Cooked by electric smoke: there is a cloud here even if its start was missed.
+	if ( damageInfo.GetDamageSourceIdentifier() == eDamageSourceId.mp_titanability_smoke )
+		PilotBots_NoteSmoke( player.GetOrigin(), null, true )
 	if ( !IsValid( attacker ) || attacker == player || attacker.GetTeam() == player.GetTeam() )
 		return
 	if ( !attacker.IsPlayer() && !attacker.IsNPC() )
@@ -1312,13 +1559,22 @@ function BotAI_DebugSpawnDeath( player, damageInfo )
 	}
 }
 
-function GetBotSkill()
+function GetBotSkill( bot = null )
 {
-	// The private match settings (bot_lethality) win over the console's delta_bot_difficulty.
+	if ( bot != null && "botCaptain" in bot.s )
+		return file.skill[ BOT_CAPTAIN_LETHALITY ]
+
+	// The private match settings (bot_lethality) win over the console's delta_bot_difficulty. Not set
+	// and the console left at its default: very high with Frontier Overhaul (its soldiers are too, see
+	// autorun/sv_pilotbots_settings.nut), normal without.
 	local skillLevel = GetCurrentPlaylistVarInt( "bot_lethality", -1 )
 	if ( skillLevel < 0 )
+	{
 		skillLevel = GetConVarInt( "delta_bot_difficulty" )
-	skillLevel = max( 0, min( file.skill.len() - 1, skillLevel ) )
+		if ( skillLevel == BOT_DEFAULT_LETHALITY && "GetRandomPilotName" in getroottable() )
+			skillLevel = BOT_FO_DEFAULT_LETHALITY
+	}
+	skillLevel = max( 0, min( BOT_CAPTAIN_LETHALITY - 1, skillLevel ) )
 	return file.skill[ skillLevel ]
 }
 
@@ -1341,7 +1597,7 @@ function BotThink( bot )
 	)
 
 	local angles = bot.EyeAngles()
-	local lethality = GetBotSkill()
+	local lethality = GetBotSkill( bot )
 	local brain = {
 		skill = lethality.pilot		// switched to lethality.titan while in a titan (see BotThinkTick)
 		lethality = lethality
@@ -1354,6 +1610,22 @@ function BotThink( bot )
 		patrolGoal = null
 		patrolUntil = 0.0
 		target = null
+		fdThreat = null				// Frontier Defense: the enemy NPC this bot is going after (GetDefenseGoal)
+		fdNextPick = 0.0
+		fdGuardSpot = null			// ...or, with none around, the patrol spot it's heading to
+		fdGuardUntil = 0.0
+		fdPatrolRoute = null		// the wave route that spot is on (bots spread over the routes)
+		fdHoldUntil = 0.0			// at the spot: looking around until then
+		fdNextTurretTry = 0.0
+		fdTurretSpot = null			// where this bot's sentry turret goes (PickTurretSpot)...
+		fdTurretYaw = 0.0			// ...facing this way
+		fdTurretUntil = 0.0
+		footTask = null				// "turret" / "capture": what this bot needs to do outside its titan (see UpdateOnFootTask)
+		footSince = 0.0
+		footBlockUntil = 0.0
+		footExitRetry = 0.0
+		smokeTrackUntil = 0.0		// tracking brain.target through electric smoke until then (see UpdateTarget)
+		inSmokeAim = false			// this tick's target was only "seen" through smoke: aim worse (AimAtTarget)
 		targetLastSeenPos = null
 		targetLastSeenTime = -999.0
 		targetAcquiredTime = 0.0
@@ -1401,6 +1673,9 @@ function BotThink( bot )
 		wantReload = false
 		nextBoundsCheck = 0.0
 		triggerPulse = false
+		sniperNearSince = 0.0		// Kraber: aim close to the shot since then (see UpdateSniperFiring)...
+		aimIdealYaw = 0.0			// ...where AimAtTarget wants the aim, before its error
+		aimIdealPitch = 0.0
 		embarkTitan = null
 		titanFight = false
 		titanThreats = []
@@ -1531,9 +1806,15 @@ function BotThink( bot )
 		fleeGoal = null
 		fleeDirect = false
 		ejected = false
+		ejectAt = null			// titan: when to eject, set when it got doomed (see UpdateTitanDecisions)
+		rodeoRetreat = false	// titan: backing off a titan fight with a rider on (see UpdateRodeoDefense)
 		usedDoubleJump = false
 		fleeStartTime = -999.0
 		nextTacticalTime = Time() + RandomFloat( 1.0, 3.0 )
+		coreReadySince = null		// titan core: when it was first seen ready (see UpdateTitanCore)
+		nextCoreTry = 0.0
+		coreFails = 0				// presses in a row that didn't start it
+		corePressTime = null		// the last press, to check it took
 		nextOrdnanceTime = Time() + RandomFloat( 3.0, 8.0 )
 		lobPos = null			// where a grenade on its way out of the hand is aimed...
 		lobUntil = 0.0			// ...and until when the arc is held
@@ -1583,6 +1864,9 @@ function BotThink( bot )
 		ordnanceMode = null		// titan ordnance being held: "lock" / "charge" / "tap"...
 		ordnanceHoldStart = 0.0
 		ordnanceHoldUntil = 0.0	// ...until then (0 = not held)
+		ordnanceTarget = null		// what the held / just fired ordnance is locked on (see KeepTitanOrdnanceLock)
+		ordnanceLocks = 0.0			// ...with this many locks (a target's fraction)
+		ordnanceFireUntil = 0.0		// ...kept until then
 		ordnanceClip = -1		// ordnance clip when the press started (a drop = it fired)
 		ordnanceVerifyAt = 0.0	// check that the last press fired something at this time
 		ordnancePilotSkipUntil = 0.0	// titan ordnance held back from pilots until then (lost roll)
@@ -1705,6 +1989,12 @@ function BotThink( bot )
 	printt( "BotAI:", bot.GetPlayerName(), "spawned, nav nodes =", NavGetNodeCount(), "lethality =", lethality.level )
 
 	local nextDebugTime = 0.0
+	// This runs from the respawn callback, i.e. inside RespawnPlayer. Spawning as a titan (Titan Brawl)
+	// the game is mid-way through it: the bot is still a pilot standing in its drop titan, which is its pet
+	// titan, and only then becomes the titan (PilotBecomesTitan, then titan.Kill()). A first tick right away
+	// lunged into that drop titan to embark, and the engine killed the bot as "crushed" on every respawn.
+	// One frame later the spawn is done.
+	wait 0
 	while ( true )
 	{
 		try { BotThinkTick( bot, brain ) }
@@ -2008,7 +2298,8 @@ function BotThinkTick( bot, brain )
 			&& !( isTitan && !brain.swatting && Time() < brain.titanBackOffUntil )
 		// Never at a rider (it's up on the titan: shot, not chased), and on foot never at a pilot
 		// standing next to an enemy titan, or with one next to us: the kick would land on the titan.
-		canRush = canRush && !IsRodeoing( brain.target )
+		canRush = canRush && !IsRodeoing( brain.target ) && !IsBotSuicideSpectre( brain.target ) && !IsBotNukeTitan( brain.target )
+			&& ( !isTitan || TitanMeleeAllowed( brain, brain.target ) )
 			&& ( isTitan || ( !IsNearEnemyTitan( brain, origin, BOT_RUSH_TITAN_CLEARANCE )
 				&& !IsNearEnemyTitan( brain, brain.target.GetOrigin(), BOT_RUSH_TITAN_CLEARANCE ) ) )
 		if ( canRush && targetDist < ( isTitan ? BOT_TITAN_MELEE_RUSH_DIST : BOT_PILOT_MELEE_RUSH_DIST ) )
@@ -2378,6 +2669,17 @@ function BotThinkTick( bot, brain )
 	try { pressed = pressed | UpdateAbilities( bot, brain, isTitan, isTitan ? canShoot : canThrow ) }
 	catch ( e ) { BotReportError( bot, "UpdateAbilities", e ) }
 
+	if ( IsFrontierDefense() )
+	{
+		try { UpdateDefenseCoordination( bot ) }
+		catch ( e ) { BotReportError( bot, "UpdateDefenseCoordination", e ); file.fdNextAssign = Time() + 5.0 }
+	}
+	if ( !isTitan && !hasVisibleTarget )
+	{
+		try { UpdateDefenseTurret( bot, brain ) }
+		catch ( e ) { BotReportError( bot, "UpdateDefenseTurret", e ); brain.fdNextTurretTry = Time() + 30.0 }
+	}
+
 	// Titan ordnance is held (multi-target missiles lock on while the button is down), so it goes
 	// into the held buttons for BotSetInput below, not into the one-tick presses.
 	if ( isTitan )
@@ -2400,6 +2702,14 @@ function BotThinkTick( bot, brain )
 	// After the Archer (UpdateFiring) and the titan ordnance have had their say this tick.
 	try { UpdateLockWarning( bot, brain, isTitan ) }
 	catch ( e ) { BotReportError( bot, "UpdateLockWarning", e ); ClearLockWarning( brain ) }
+	// ...and after the warning: it must not leave the shot without its lock.
+	if ( isTitan )
+	{
+		try { KeepTitanOrdnanceLock( bot, brain ) }
+		catch ( e ) { BotReportError( bot, "KeepTitanOrdnanceLock", e ); brain.ordnanceTarget = null }
+	}
+	else
+		brain.ordnanceTarget = null
 
 	if ( !isTitan )
 	{
@@ -2578,6 +2888,9 @@ function UpdateTarget( bot, brain )
 	local now = Time()
 	// On foot: whether titans are worth picking depends on having something that hurts them.
 	local atWeapon = inTitan ? null : GetBotUsableAntiTitanWeapon( bot )
+	local level = brain.lethality.level
+	local smokeTrackTime = level >= 3 ? BOT_SMOKE_TRACK_TIME_MAX : ( level == 2 ? BOT_SMOKE_TRACK_TIME_HIGH : 0.0 )
+	local bestSmoked = false
 
 	// Enemy pilots/titans, plus the enemy team's grunts, spectres and auto-titans.
 	local candidates = GetEnemyNPCs( enemyTeam, eye, BOT_SIGHT_RADIUS )
@@ -2604,6 +2917,20 @@ function UpdateTarget( bot, brain )
 		// Cloaked: not seen past a short range (bots, titans above all, saw cloaked pilots across the map).
 		if ( !CanSpotCloaked( bot, brain, enemy, dist, inTitan ) )
 			continue
+		// Behind electric smoke, or inside it: not seen. Above normal lethality the target we were
+		// already shooting is followed into it for a moment (see BOT_SMOKE_TRACK_TIME_HIGH).
+		local smoked = IsSmokeBetween( eye, enemy.GetWorldSpaceCenter() )
+		if ( smoked )
+		{
+			if ( enemy != brain.target || smokeTrackTime <= 0.0 )
+				continue
+			if ( now - brain.targetLastSeenTime > BOT_THINK_INTERVAL * 2 )
+				continue
+			if ( brain.smokeTrackUntil <= 0.0 )
+				brain.smokeTrackUntil = now + smokeTrackTime * RandomFloat( 0.6, 1.0 )
+			if ( now > brain.smokeTrackUntil )
+				continue
+		}
 		local score = dist
 		if ( inTitan )
 		{
@@ -2627,11 +2954,22 @@ function UpdateTarget( bot, brain )
 			score *= BOT_PILOT_AT_TITAN_BIAS
 		else if ( !enemy.IsPlayer() )
 			score *= BOT_NPC_TARGET_BIAS
+		// A suicide spectre running at us: shot before it gets close, on foot or from a titan.
+		if ( dist < BOT_SUICIDE_THREAT_DIST && IsBotSuicideSpectre( enemy ) )
+			score *= BOT_SUICIDE_TARGET_BIAS
+		// Frontier Defense: the squad's assigned titan first, and mortar / nuke titans over the rest.
+		if ( brain.fdThreat != null && enemy == brain.fdThreat )
+			score *= BOT_FD_ASSIGNED_BIAS
+		else if ( IsBotNukeTitan( enemy ) || IsBotMortarTitan( enemy ) )
+			score *= BOT_FD_PRIORITY_BIAS
 		// A pilot riding a titan is the first thing to shoot (to save a teammate's titan). From a
 		// titan a bit less so: the enemy titans are still the fight.
 		local riding = IsRodeoing( enemy )
 		if ( riding )
 			score *= inTitan ? BOT_TITAN_RIDER_BIAS : BOT_RODEO_TARGET_BIAS
+		// Captains go for the human players first (1.0 for everyone else).
+		if ( enemy.IsPlayer() && !enemy.IsBot() )
+			score *= brain.skill.humanTargetBias
 		// Stay on the target we're on (two at about the same distance made the bot flip between
 		// them, restarting its reaction time each switch), and favor whoever is shooting at us,
 		// a pilot looking our way, or one that's nearly dead.
@@ -2682,7 +3020,12 @@ function UpdateTarget( bot, brain )
 		best = enemy
 		bestScore = score
 		bestPoint = seenPoint
+		bestSmoked = smoked
 	}
+	// Out of the smoke (or on someone else): the next time it goes into smoke starts a new track.
+	if ( !bestSmoked )
+		brain.smokeTrackUntil = 0.0
+	brain.inSmokeAim = bestSmoked
 
 	if ( best != null )
 	{
@@ -2922,11 +3265,100 @@ function CanSpotCloaked( bot, brain, enemy, dist, inTitan )
 	if ( IsTitanEntity( enemy ) || !IsCloaked( enemy ) )
 		return true
 	local spot = inTitan ? BOT_CLOAK_SPOT_DIST_TITAN : BOT_CLOAK_SPOT_DIST
-	if ( enemy.GetVelocity().Length() > BOT_CLOAK_MOVING_SPEED )
+	// (Not from a cockpit: a cloaked pilot leaping for the hatch always moves fast, and the titan
+	// saw and punched every one of them.)
+	if ( !inTitan && enemy.GetVelocity().Length() > BOT_CLOAK_MOVING_SPEED )
 		spot *= BOT_CLOAK_MOVING_SCALE
 	if ( enemy == brain.lastAttacker && Time() - brain.lastAttackerTime < BOT_CLOAK_ATTACKER_TIME )
 		spot *= BOT_CLOAK_ATTACKER_SCALE
 	return dist < spot
+}
+
+// Electric smoke clouds (root table: the ElectricSmokescreen wrapper runs from the weapon's scope).
+// A cloud noted from damage is merged into one already known nearby instead of piling up.
+::PilotBots_NoteSmoke <- function( pos, lifetime, fromDamage = false )
+{
+	local now = Time()
+	local clouds = ::PilotBots_SmokeClouds
+	for ( local i = clouds.len() - 1; i >= 0; i-- )
+	{
+		if ( clouds[i].until < now )
+			clouds.remove( i )
+	}
+	if ( fromDamage )
+	{
+		foreach ( cloud in clouds )
+		{
+			if ( Distance( cloud.pos, pos ) < BOT_SMOKE_CLOUD_RADIUS )
+				return
+		}
+		lifetime = 2.0	// damage keeps coming while it lasts, each hit notes it again
+	}
+	if ( lifetime == null )
+		lifetime = BOT_SMOKE_CLOUD_LIFETIME
+	clouds.append( { pos = pos, until = now + lifetime - BOT_SMOKE_CLOUD_FADE } )
+}
+
+// True when the line from -> to passes through (or starts/ends in) live electric smoke. The cloud is
+// taken as a squashed sphere around where it went off; a target within BOT_SMOKE_SEE_CLOSE is still seen.
+function IsSmokeBetween( from, to )
+{
+	local clouds = ::PilotBots_SmokeClouds
+	if ( clouds.len() == 0 )
+		return false
+	local delta = to - from
+	if ( delta.Length() < BOT_SMOKE_SEE_CLOSE )
+		return false
+	local now = Time()
+	local halfHeight = ( BOT_SMOKE_CLOUD_HEIGHT + BOT_SMOKE_CLOUD_BELOW ) * 0.5
+	local zScale = BOT_SMOKE_CLOUD_RADIUS / halfHeight
+	foreach ( cloud in clouds )
+	{
+		if ( cloud.until < now )
+			continue
+		local center = cloud.pos + Vector( 0, 0, BOT_SMOKE_CLOUD_HEIGHT - halfHeight )
+		// z stretched so the cloud is a sphere of BOT_SMOKE_CLOUD_RADIUS; closest point of the segment.
+		local a = Vector( from.x - center.x, from.y - center.y, ( from.z - center.z ) * zScale )
+		local d = Vector( delta.x, delta.y, delta.z * zScale )
+		local dd = d.Dot( d )
+		local t = dd > 0.001 ? BotClamp( -a.Dot( d ) / dd, 0.0, 1.0 ) : 0.0
+		local closest = a + d * t
+		if ( closest.Dot( closest ) < BOT_SMOKE_CLOUD_RADIUS * BOT_SMOKE_CLOUD_RADIUS )
+			return true
+	}
+	return false
+}
+
+// Every electric smoke goes through ElectricSmokescreen( owner, lifetime, weapon ) (Globalized from
+// superbar/smokescreen). Wrapped once per VM; the wrapper notes the cloud and runs the real one.
+function InstallSmokeWatch()
+{
+	if ( !( "PilotBots_SmokeClouds" in getroottable() ) )
+		::PilotBots_SmokeClouds <- []
+	::PilotBots_SmokeClouds.clear()	// a new map
+	if ( !( "ElectricSmokescreen" in getroottable() ) )
+	{
+		if ( "PilotBots_Log" in getroottable() )
+			PilotBots_Log( "ElectricSmokescreen not global: smoke noted from damage only" )
+		return
+	}
+	if ( "PilotBots_Orig_ElectricSmokescreen" in getroottable() )
+		return
+	::PilotBots_Orig_ElectricSmokescreen <- ElectricSmokescreen
+	// Runs as the caller's thread (it waits out the smoke), so the real one is called directly: a
+	// native call in between (acall) couldn't be suspended through.
+	::ElectricSmokescreen <- function( owner, lifetime = null, weapon = null )
+	{
+		if ( IsValid( owner ) )
+			PilotBots_NoteSmoke( owner.GetOrigin(), lifetime != null ? lifetime.tofloat() : null )
+		if ( weapon != null )
+			return PilotBots_Orig_ElectricSmokescreen( owner, lifetime, weapon )
+		if ( lifetime != null )
+			return PilotBots_Orig_ElectricSmokescreen( owner, lifetime )
+		return PilotBots_Orig_ElectricSmokescreen( owner )
+	}
+	if ( "PilotBots_Log" in getroottable() )
+		PilotBots_Log( "electric smoke watch installed" )
 }
 
 function CanSee( bot, eye, enemy )
@@ -2969,20 +3401,40 @@ function GetVisibleTargetPoint( bot, eye, enemy, tryHead )
 //---------------------------------------------------------
 function UpdateTitanDecisions( bot, brain, isTitan, hasVisibleTarget )
 {
+	UpdateOnFootTask( bot, brain, isTitan )
+
 	if ( isTitan )
 	{
 		brain.titanCallAt = null
-		if ( !brain.ejected && bot.GetHealth() < bot.GetMaxHealth() * BOT_EJECT_HEALTH_FRAC )
-		{
-			brain.ejected = true
-			thread TitanEjectPlayer( bot )
+		if ( brain.footTask != null && TryLeaveTitanForTask( bot, brain, hasVisibleTarget ) )
 			return
+		local doomed = false
+		try { doomed = bot.GetDoomedState() }
+		catch ( e ) {}
+		if ( !doomed )
+			brain.ejectAt = null
+		// Modes without ejecting (Titan Brawl: Riff_ForceTitanExitEnabled Never): TitanEjectPlayer doesn't
+		// check the riff itself, only the eject button does, so the bot rides it down.
+		else if ( !brain.ejected && !Riff_TitanEjectIsDisabled() )
+		{
+			local now = Time()
+			if ( brain.ejectAt == null )
+				brain.ejectAt = now + RandomFloat( BOT_EJECT_DOOMED_DELAY_MIN, BOT_EJECT_DOOMED_DELAY_MAX )
+			if ( now >= brain.ejectAt || bot.GetHealth() < bot.GetMaxHealth() * BOT_EJECT_DOOMED_FRAC )
+			{
+				brain.ejected = true
+				printt( "BotAI:", bot.GetPlayerName(), "ejecting from a doomed titan, health", bot.GetHealth(), "of", bot.GetMaxHealth() )
+				thread TitanEjectPlayer( bot )
+				return
+			}
 		}
 		UpdateRodeoDefense( bot, brain )
 		return
 	}
 
 	brain.ejected = false
+	brain.ejectAt = null
+	brain.rodeoRetreat = false
 	brain.rodeoStartTime = null
 
 	// Escaping on the evac ship: no climbing back into a titan, no calling one in.
@@ -2996,7 +3448,10 @@ function UpdateTitanDecisions( bot, brain, isTitan, hasVisibleTarget )
 		local petSoul = petTitan.GetTitanSoul()
 		local rider = IsValid( petSoul ) ? petSoul.GetRiderEnt() : null
 		local enemyRider = IsValid( rider ) && rider.GetTeam() != bot.GetTeam()
-		if ( !enemyRider && Distance( bot.GetOrigin(), petTitan.GetOrigin() ) < BOT_EMBARK_DIST && PlayerCanEmbarkTitan( bot, petTitan ) )
+		// (Never the titan we're being spawned into: see the wait at the top of BotThink.)
+		if ( bot.isSpawning == petTitan )
+			return
+		if ( !enemyRider && brain.footTask == null && Distance( bot.GetOrigin(), petTitan.GetOrigin() ) < BOT_EMBARK_DIST && PlayerCanEmbarkTitan( bot, petTitan ) )
 			PlayerLungesToEmbark( bot, petTitan )
 		return
 	}
@@ -3165,6 +3620,7 @@ function UpdateRodeoDefense( bot, brain )
 	if ( !IsValid( rider ) || rider.GetTeam() == bot.GetTeam() )
 	{
 		brain.rodeoStartTime = null
+		brain.rodeoRetreat = false
 		return
 	}
 
@@ -3195,6 +3651,32 @@ function UpdateRodeoDefense( bot, brain )
 	if ( now - brain.rodeoStartTime < brain.rodeoReaction )
 		return
 
+	// No hopping out in this mode (Titan Brawl): smoke is all there is, the fight goes on.
+	if ( Riff_TitanExitIsDisabled() )
+		return
+
+	// Still fighting an enemy titan: hopping out now leaves our pilot on foot in front of it. Win
+	// the fight first, or (losing it) back off out of its sight, and only then hop out.
+	local fightTitan = FindRodeoFightTitan( bot, brain )
+	if ( fightTitan != null )
+	{
+		// (UpdateTarget already skips the rider on our back, so the fight goes on as usual.)
+		if ( !brain.rodeoRetreat && ShouldFinishTitanFight( bot, fightTitan ) )
+			return
+		if ( !brain.rodeoRetreat )
+			printt( "BotAI:", bot.GetPlayerName(), "rider on, backing off from", BotAI_DbgEnt( fightTitan ), "before hopping out" )
+		brain.rodeoRetreat = true
+		if ( !brain.fleeingNuke && ( !brain.fleeing || brain.fleeUntil - now < 0.5 ) )
+			StartFleeing( bot, brain, fightTitan.GetOrigin(), RandomFloat( BOT_RODEO_RETREAT_MIN, BOT_RODEO_RETREAT_MAX ), false )
+		return
+	}
+	if ( brain.rodeoRetreat )
+	{
+		brain.rodeoRetreat = false
+		if ( brain.fleeing && !brain.fleeDirect )
+			StopFleeing( brain )
+	}
+
 	// Same as the TitanDisembark client command (which isn't globalized), minus the HUD callback.
 	if ( PlayerCanDisembarkTitan( bot ) )
 	{
@@ -3205,6 +3687,54 @@ function UpdateRodeoDefense( bot, brain )
 	}
 	// (No dash while it can't hop out: a dash never shakes a rider off, and a rider jumping off
 	// mid-dash gets hit by the moving hull.)
+}
+
+// The enemy titan we're still fighting (in sight within BOT_RODEO_FIGHT_DIST, or the titan target
+// seen in the last BOT_RODEO_FIGHT_MEMORY), nearest first, or null.
+function FindRodeoFightTitan( bot, brain )
+{
+	local now = Time()
+	local target = brain.target
+	if ( target != null && IsValid( target ) && IsAlive( target ) && IsTitanEntity( target )
+		&& target.GetTeam() != bot.GetTeam() && now - brain.targetLastSeenTime < BOT_RODEO_FIGHT_MEMORY
+		&& Distance( bot.GetOrigin(), target.GetOrigin() ) < BOT_RODEO_FIGHT_DIST )
+		return target
+
+	local origin = bot.GetOrigin()
+	local eye = bot.EyePosition()
+	local best = null
+	local bestDist = BOT_RODEO_FIGHT_DIST * 1.0
+	foreach ( titan in GetEnemyTitansNear( GetOtherTeam( bot.GetTeam() ), origin, BOT_RODEO_FIGHT_DIST ) )
+	{
+		if ( !IsAlive( titan ) )
+			continue
+		local dist = Distance( origin, titan.GetOrigin() )
+		if ( dist < bestDist && CanSee( bot, eye, titan ) )
+		{
+			best = titan
+			bestDist = dist
+		}
+	}
+	return best
+}
+
+// Winning (or close to it) against enemyTitan: stay and finish it. A doomed enemy is always
+// finished; doomed ourselves we never stay (the eject is coming anyway).
+function ShouldFinishTitanFight( bot, enemyTitan )
+{
+	local ownDoomed = false
+	local enemyDoomed = false
+	try { ownDoomed = bot.GetDoomedState() }
+	catch ( e ) {}
+	try { enemyDoomed = enemyTitan.GetDoomedState() }
+	catch ( e ) {}
+	if ( enemyDoomed )
+		return true
+	if ( ownDoomed )
+		return false
+	local ownFrac = bot.GetHealth().tofloat() / max( bot.GetMaxHealth(), 1 )
+	local enemyFrac = enemyTitan.GetHealth().tofloat() / max( enemyTitan.GetMaxHealth(), 1 )
+	return enemyFrac <= ownFrac + BOT_RODEO_FIGHT_MARGIN
 }
 
 //---------------------------------------------------------
@@ -3243,6 +3773,9 @@ function UpdateRodeoAttempt( bot, brain, isTitan, hasVisibleTarget )
 	// Running from the titan itself is no reason not to jump on it instead (a grenade at our feet is).
 	local fleeingTitan = brain.fleeing && brain.threatIsTitan && !brain.fleeDirect
 	if ( now < brain.nextRodeoDecisionTime || !hasVisibleTarget || ( brain.fleeing && !fleeingTitan ) || brain.evac != null || !IsTitanEntity( brain.target ) )
+		return null
+	// Riding a nuke titan ends in its blast.
+	if ( IsBotNukeTitan( brain.target ) )
 		return null
 	local dist = Distance( bot.GetOrigin(), brain.target.GetOrigin() )
 	if ( dist > BOT_RODEO_MAX_START_DIST )
@@ -3607,10 +4140,96 @@ function BotStartEvac( bot, brain )
 	brain.evacBoardBlockedUntil = 0.0
 }
 
+// Jobs a titan can't do: setting up a sentry turret (Frontier Defense, handed out between waves) and
+// taking a capture point (titans don't count on it). The bot gets out for the job (TryLeaveTitanForTask),
+// stays out until it's done (FindEmbarkTitan and the pet titan walk-up wait for footTask to clear), then
+// climbs back in. Gives up after BOT_FOOT_MAX_TIME and leaves the job alone for BOT_FOOT_BLOCK_TIME.
+function UpdateOnFootTask( bot, brain, isTitan )
+{
+	local now = Time()
+	local task = null
+	if ( IsAlive( bot ) && brain.evac == null && now >= brain.footBlockUntil && GetGameState() == eGameState.Playing )
+		task = GetOnFootTask( bot, brain, isTitan )
+
+	if ( task != brain.footTask )
+	{
+		brain.footTask = task
+		brain.footSince = now
+	}
+	else if ( task != null && now - brain.footSince > BOT_FOOT_MAX_TIME )
+	{
+		brain.footTask = null
+		brain.footBlockUntil = now + BOT_FOOT_BLOCK_TIME
+	}
+}
+
+function GetOnFootTask( bot, brain, isTitan )
+{
+	if ( Riff_TitanExitIsDisabled() )
+		return null
+	// A captain only leaves its titan doomed (eject) or with a rider on (UpdateRodeoDefense).
+	if ( isTitan && IsBotCaptainBrain( bot ) )
+		return null
+
+	if ( IsFrontierDefense() )
+	{
+		if ( "PilotBots_PlaceSentryTurret" in getroottable() && "sentryTurretCount" in bot.s && bot.s.sentryTurretCount > 0 )
+			return "turret"
+		return null
+	}
+
+	local point = brain.cpPoint
+	if ( point == null || !IsValid( point ) || !IsCapturePointMode() )
+		return null
+	if ( !CapturePointNeedsUs( bot, point ) )
+		return null
+	local reach = isTitan ? BOT_CP_TITAN_EXIT_DIST : BOT_CP_FOOT_DIST
+	return Distance( bot.GetOrigin(), point.GetOrigin() ) < reach ? "capture" : null
+}
+
+// The point isn't ours, or enemies are standing on it.
+function CapturePointNeedsUs( bot, point )
+{
+	local team = bot.GetTeam()
+	if ( point.GetTeam() != team )
+		return true
+	foreach ( player, time in point.s.teamPlayersTouching[ GetOtherTeam( team ) ] )
+	{
+		if ( IsAlive( player ) )
+			return true
+	}
+	return false
+}
+
+// A captain (see _pilotbots_botmanager.nut): stays in its titan unless doomed or ridden.
+function IsBotCaptainBrain( bot )
+{
+	return "botCaptain" in bot.s
+}
+
+// Titan side of UpdateOnFootTask. True when the bot started getting out.
+function TryLeaveTitanForTask( bot, brain, hasVisibleTarget )
+{
+	local now = Time()
+	if ( now < brain.footExitRetry )
+		return false
+	brain.footExitRetry = now + 1.0
+	if ( hasVisibleTarget && brain.target != null && IsValid( brain.target ) && Distance( bot.GetOrigin(), brain.target.GetOrigin() ) < BOT_FOOT_ENEMY_DIST )
+		return false
+	if ( IsValid( bot.GetTitanSoul() ) && IsValid( bot.GetTitanSoul().GetRiderEnt() ) )
+		return false
+	if ( !PlayerCanDisembarkTitan( bot ) )
+		return false
+	printt( "BotAI:", bot.GetPlayerName(), "leaving the titan to", brain.footTask == "turret" ? "set up a sentry turret" : "take a capture point" )
+	bot.CockpitStartDisembark()
+	thread PlayerDisembarksTitan( bot )
+	return true
+}
+
 // In a titan near the evac point: get out and go the rest of the way on foot.
 function UpdateEvacDisembark( bot, brain )
 {
-	if ( brain.evac == null )
+	if ( brain.evac == null || IsBotCaptainBrain( bot ) )
 		return
 	if ( Distance( bot.GetOrigin(), brain.evac.pos ) > BOT_EVAC_TITAN_EXIT_DIST )
 		return
@@ -4207,7 +4826,8 @@ function UpdateThreat( bot, brain, isTitan, hasVisibleTarget )
 	// In a titan, an enemy nuclear ejection nearby beats everything: run straight out of the blast
 	// (the titan dash kicks in as the run starts, see UpdateTitanDash).
 	brain.fleeingNuke = false
-	if ( isTitan )
+	// (Pilots too in Frontier Defense: the nuke titans' blast is meant for whoever is around the harvester.)
+	if ( isTitan || IsFrontierDefense() )
 	{
 		local nuke = FindNukeThreat( bot )
 		if ( nuke != null )
@@ -4298,7 +4918,7 @@ function FindThreatPosition( bot, brain, isTitan, hasVisibleTarget, enemyTeam )
 		return null
 
 	if ( isTitan )
-		return FindTitanThreatPosition( bot, enemyTeam )
+		return FindTitanThreatPosition( bot, brain, enemyTeam )
 
 	// Grunts and spectres are fodder for a pilot: never a reason to run. Against a pilot, back out
 	// when hurt enough for this temperament's nerve (aggressive: nearly dead and losing badly;
@@ -4339,7 +4959,7 @@ function FindThreatPosition( bot, brain, isTitan, hasVisibleTarget, enemyTeam )
 
 // Titans don't back off from pilots, grunts or their own damage (health doesn't come back;
 // they eject when it's over). Only a clear titan-count disadvantage makes them give ground.
-function FindTitanThreatPosition( bot, enemyTeam )
+function FindTitanThreatPosition( bot, brain, enemyTeam )
 {
 	local origin = bot.GetOrigin()
 	local eye = bot.EyePosition()
@@ -4356,7 +4976,7 @@ function FindTitanThreatPosition( bot, enemyTeam )
 
 	// Ourselves included.
 	local allyCount = GetTitansOfTeam( bot.GetTeam(), origin, BOT_TITAN_OUTNUMBER_RADIUS ).len()
-	if ( enemyCount > 0 && enemyCount >= allyCount + BOT_TITAN_OUTNUMBER_MARGIN )
+	if ( enemyCount > 0 && enemyCount >= allyCount + brain.lethality.titan.outnumberMargin )
 		return enemyCenter * ( 1.0 / enemyCount )
 
 	return null
@@ -4572,7 +5192,7 @@ function ChooseGoal( bot, brain, isTitan )
 			return brain.upstairsGoal
 	}
 
-	if ( !isTitan )
+	if ( !isTitan && brain.footTask == null )
 	{
 		local petTitan = bot.GetPetTitan()
 		if ( IsAlive( petTitan ) )
@@ -4581,6 +5201,15 @@ function ChooseGoal( bot, brain, isTitan )
 
 	if ( objective != null )
 		return BOT_UTILITY_ROUTES && !isTitan ? GetRouteGoal( bot, brain, objective, "objective" ) : objective
+
+	// Frontier Defense: no roaming or hunting leads, the waves come for the harvester.
+	if ( IsFrontierDefense() )
+	{
+		local defense = null
+		try { defense = GetDefenseGoal( bot, brain, isTitan ) }
+		catch ( e ) { BotReportError( bot, "GetDefenseGoal", e ) }
+		return defense
+	}
 
 	// Hunt: head for where an enemy was last reported (not where it really is), usually through
 	// a route point that fits the bot's style. Some bots roam for a bit after spawning instead.
@@ -5039,7 +5668,7 @@ function IsLookingAt( ent, target )
 // ejecting or doomed, nobody from the other team riding it, not absurdly far away. Else null.
 function FindEmbarkTitan( bot )
 {
-	if ( bot in file.brains && file.brains[ bot ].evac != null )
+	if ( bot in file.brains && ( file.brains[ bot ].evac != null || file.brains[ bot ].footTask != null ) )
 		return null
 	local pet = bot.GetPetTitan()
 	if ( !IsAlive( pet ) )
@@ -5069,6 +5698,18 @@ function FindEmbarkTitan( bot )
 //   someone shoots us.
 function UpdateCinematicHold( bot, brain )
 {
+	// Riding in a dropship to the drop (Frontier Defense wave respawns, classic intros): the animation
+	// moves us. No input, and no stuck/bounds checks either.
+	if ( ( bot.GetCinematicEventFlags() & ( CE_FLAG_WAVE_SPAWNING | CE_FLAG_CLASSIC_MP_SPAWNING ) ) != 0
+		&& IsValid( bot.GetParent() ) && !IsValid( bot.GetTitanSoulBeingRodeoed() ) )
+	{
+		local angles = bot.EyeAngles()
+		brain.pitch = angles.x
+		brain.yaw = angles.y
+		BotSetInput( bot, 0.0, 0.0, brain.pitch.tofloat(), brain.yaw.tofloat(), 0 )
+		return true
+	}
+
 	if ( !GetCinematicMode() )
 		return false
 
@@ -5213,11 +5854,544 @@ function ScanTitanFight( bot, brain )
 
 // Capture / defend points: where the objective wants us to be, or null (no objective in this mode).
 // Only Capture Point for now. Leaves brain.cpNear / cpOnPoint / cpHolding for the callers.
+//---------------------------------------------------------
+// Frontier Defense (coop)
+//---------------------------------------------------------
+function IsFrontierDefense()
+{
+	return GameRules.GetGameMode() == COOPERATIVE && "TowerDefenseGenLocation" in level
+		&& level.TowerDefenseGenLocation.origin != null
+}
+
+function GetHarvesterPos()
+{
+	if ( "TowerDefenseGenerator" in level && IsValid( level.TowerDefenseGenerator ) )
+		return level.TowerDefenseGenerator.GetOrigin()
+	return level.TowerDefenseGenLocation.origin
+}
+
+// Where a bot goes in Frontier Defense. A squad assigned by UpdateDefenseCoordination (mortar and nuke
+// titans) goes after its titan. Otherwise the nearest wave enemy, leaning towards the ones closer to the
+// harvester and spread between the bots: out to meet them, not waiting at the harvester. With nothing to
+// fight: patrols along the waves' routes. The fighting itself is the usual combat code.
+function GetDefenseGoal( bot, brain, isTitan )
+{
+	local now = Time()
+	local harvester = GetHarvesterPos()
+	local assigned = bot in file.fdAssign ? file.fdAssign[ bot ] : null
+	if ( IsValid( assigned ) && IsAlive( assigned ) )
+		brain.fdThreat = assigned
+	else if ( now > brain.fdNextPick || ( brain.fdThreat != null && !IsAlive( brain.fdThreat ) ) )
+	{
+		brain.fdNextPick = now + BOT_FD_PICK_INTERVAL
+		brain.fdThreat = ChooseDefenseThreat( bot, harvester, isTitan )
+	}
+	if ( brain.fdThreat != null && IsValid( brain.fdThreat ) && IsAlive( brain.fdThreat ) )
+	{
+		brain.fdGuardSpot = null
+		local pos = brain.fdThreat.GetOrigin()
+		// The whole squad sees the waves on the minimap.
+		ReportIntel( bot.GetTeam(), brain.fdThreat, pos )
+		return pos
+	}
+	brain.fdThreat = null
+
+	// A sentry turret to set up: to its spot first (UpdateDefenseTurret places it there).
+	if ( !isTitan && brain.fdTurretSpot != null && "sentryTurretCount" in bot.s && bot.s.sentryTurretCount > 0 )
+		return brain.fdTurretSpot
+
+	// Patrol: at the spot, look around a moment; then (or when it takes too long) the next one.
+	if ( now < brain.fdHoldUntil )
+		return null
+	if ( brain.fdGuardSpot != null && Distance2D( bot.GetOrigin(), brain.fdGuardSpot ) < BOT_FLANK_REACHED )
+	{
+		brain.fdGuardSpot = null
+		brain.fdHoldUntil = now + RandomFloat( BOT_FD_PATROL_HOLD_MIN, BOT_FD_PATROL_HOLD_MAX )
+		brain.holdUntil = brain.fdHoldUntil
+		brain.holdRoam = true
+		brain.nextHoldLook = 0.0
+		return null
+	}
+	if ( brain.fdGuardSpot == null || now > brain.fdGuardUntil )
+	{
+		brain.fdGuardSpot = PickDefensePatrolSpot( bot, brain, harvester )
+		brain.fdGuardUntil = now + BOT_FD_PATROL_TIME
+	}
+	return brain.fdGuardSpot
+}
+
+function ChooseDefenseThreat( bot, harvester, isTitan )
+{
+	local enemyTeam = GetOtherTeam( bot.GetTeam() )
+	local origin = bot.GetOrigin()
+	local atWeapon = isTitan ? null : GetBotUsableAntiTitanWeapon( bot )
+	local claims = {}
+	foreach ( mate in GetTeammateBrains( bot ) )
+	{
+		local threat = mate.brain.fdThreat
+		if ( threat == null || !IsValid( threat ) )
+			continue
+		if ( threat in claims )
+			claims[ threat ]++
+		else
+			claims[ threat ] <- 1
+	}
+
+	local best = null
+	local bestScore = 0.0
+	foreach ( enemy in GetDefenseEnemies( enemyTeam ) )
+	{
+		local score = Distance( enemy.GetOrigin(), origin ) + Distance( enemy.GetOrigin(), harvester ) * BOT_FD_HARVESTER_WEIGHT
+		if ( !isTitan && atWeapon == null && IsTitanEntity( enemy ) )
+			score *= BOT_FD_TITAN_ON_FOOT
+		if ( enemy in claims )
+			score *= 1.0 + BOT_FD_CLAIM_PENALTY * claims[ enemy ]
+		if ( best == null || score < bestScore )
+		{
+			best = enemy
+			bestScore = score
+		}
+	}
+	return best
+}
+
+function GetDefenseEnemies( enemyTeam )
+{
+	local origin = GetHarvesterPos()
+	local all = GetEnemyNPCs( enemyTeam, origin, -1 )
+	all.extend( GetNPCArrayEx( "npc_titan", enemyTeam, origin, -1 ) )
+	local enemies = []
+	foreach ( enemy in all )
+	{
+		if ( IsAlive( enemy ) )
+			enemies.append( enemy )
+	}
+	return enemies
+}
+
+function IsBotNukeTitan( ent )
+{
+	return IsValid( ent ) && ent.IsNPC() && ent.GetClassname() == "npc_titan" && IsNukeTitan( ent )
+}
+
+function IsBotMortarTitan( ent )
+{
+	return IsValid( ent ) && ent.IsNPC() && ent.GetClassname() == "npc_titan" && IsMortarTitan( ent )
+}
+
+// Team-wide, at most every BOT_FD_ASSIGN_INTERVAL (whichever bot thinks first does it for everyone):
+// - nuke titans: squads to kill them on the way in, the closest to the harvester first (bigger squad when
+//   one is near); once doomed it's about to go off, so it's noted as a nuke to run from (file.nukes);
+// - mortar titans: a squad each, they shell the harvester from far out and nobody meets them on the way;
+// - the cheapest bots for each (in a titan, then with an anti-titan weapon, then by distance), and at
+//   least one bot left for the rest of the wave unless a nuke titan is close.
+function UpdateDefenseCoordination( bot )
+{
+	local now = Time()
+	if ( now < file.fdNextAssign )
+		return
+	file.fdNextAssign = now + BOT_FD_ASSIGN_INTERVAL
+
+	local team = bot.GetTeam()
+	local harvester = GetHarvesterPos()
+
+	// Wave and harvester state (for the defenders from BOT_FD_DEFEND_FROM_WAVE on).
+	local wave = "TDCurrWave" in level.nv && level.nv.TDCurrWave != null ? level.nv.TDCurrWave : 0
+	if ( wave != file.fdWave )
+	{
+		file.fdWave = wave
+		if ( "PilotBots_Log" in getroottable() )
+			PilotBots_Log( "Frontier Defense: wave " + wave + ( wave >= BOT_FD_DEFEND_FROM_WAVE ? ", harvester defenders on" : "" ) )
+	}
+	local hp = 0.0
+	if ( "TDGeneratorHealth" in level.nv && level.nv.TDGeneratorHealth != null )
+		hp += level.nv.TDGeneratorHealth
+	if ( "TDGeneratorShieldHealth" in level.nv && level.nv.TDGeneratorShieldHealth != null )
+		hp += level.nv.TDGeneratorShieldHealth
+	if ( file.fdHarvesterHp >= 0.0 && hp < file.fdHarvesterHp - 1.0 )
+		file.fdAttackedUntil = now + BOT_FD_ATTACKED_TIME
+	file.fdHarvesterHp = hp
+
+	local nukes = []
+	local mortars = []
+	foreach ( enemy in GetNPCArrayEx( "npc_titan", GetOtherTeam( team ), harvester, -1 ) )
+	{
+		if ( !IsAlive( enemy ) )
+			continue
+		if ( IsNukeTitan( enemy ) )
+		{
+			local doomed = false
+			try { doomed = enemy.GetDoomedState() }
+			catch ( e ) {}
+			if ( doomed )
+				NoteDoomedNukeTitan( enemy )
+			nukes.append( { titan = enemy, dist = Distance( enemy.GetOrigin(), harvester ) } )
+		}
+		else if ( IsMortarTitan( enemy ) )
+			mortars.append( { titan = enemy, dist = Distance( enemy.GetOrigin(), harvester ) } )
+	}
+	nukes.sort( SortByDist )
+	mortars.sort( SortByDist )
+
+	local free = []
+	foreach ( other, otherBrain in file.brains )
+	{
+		if ( IsValid( other ) && IsAlive( other ) && other.GetTeam() == team )
+			free.append( other )
+	}
+	file.fdAssign = {}
+	local urgent = nukes.len() > 0 && nukes[0].dist < BOT_FD_NUKE_URGENT_DIST
+	local budget = urgent ? free.len() : max( free.len() - 1, 0 )
+
+	local jobs = []
+	foreach ( n in nukes )
+	{
+		if ( n.dist < BOT_FD_NUKE_URGENT_DIST )
+			jobs.append( { titan = n.titan, squad = BOT_FD_NUKE_URGENT_SQUAD, defend = false } )
+	}
+	// From BOT_FD_DEFEND_FROM_WAVE: enemies at the harvester (or it being hit) get defenders, the bots
+	// nearest the harvester, right after a nuke titan about to reach it.
+	if ( wave >= BOT_FD_DEFEND_FROM_WAVE )
+	{
+		local atHarvester = []
+		foreach ( enemy in GetDefenseEnemies( GetOtherTeam( team ) ) )
+		{
+			if ( IsBotNukeTitan( enemy ) || IsBotMortarTitan( enemy ) )
+				continue
+			local dist = Distance( enemy.GetOrigin(), harvester )
+			if ( dist < BOT_FD_DEFEND_RADIUS )
+				atHarvester.append( { titan = enemy, dist = dist } )
+		}
+		atHarvester.sort( SortByDist )
+		if ( atHarvester.len() > 0 || now < file.fdAttackedUntil )
+		{
+			local wanted = min( 1 + atHarvester.len() / BOT_FD_DEFEND_PER_ENEMY, BOT_FD_DEFEND_MAX )
+			for ( local i = 0; i < wanted && i < atHarvester.len(); i++ )
+				jobs.append( { titan = atHarvester[ i ].titan, squad = 1, defend = true } )
+		}
+	}
+	foreach ( n in nukes )
+	{
+		if ( n.dist >= BOT_FD_NUKE_URGENT_DIST )
+			jobs.append( { titan = n.titan, squad = BOT_FD_NUKE_SQUAD, defend = false } )
+	}
+	foreach ( m in mortars )
+		jobs.append( { titan = m.titan, squad = BOT_FD_MORTAR_SQUAD, defend = false } )
+
+	foreach ( job in jobs )
+	{
+		for ( local i = 0; i < job.squad && budget > 0 && free.len() > 0; i++ )
+		{
+			local pick = null
+			local pickCost = 0.0
+			foreach ( candidate in free )
+			{
+				local cost = Distance( candidate.GetOrigin(), job.titan.GetOrigin() )
+				if ( job.defend )
+					cost += Distance( candidate.GetOrigin(), harvester )	// (whoever is nearest the harvester)
+				else if ( candidate.IsTitan() )
+					cost *= BOT_FD_SQUAD_TITAN_COST
+				else
+					cost *= GetBotUsableAntiTitanWeapon( candidate ) != null ? BOT_FD_SQUAD_AT_COST : BOT_FD_SQUAD_NO_AT_COST
+				if ( pick == null || cost < pickCost )
+				{
+					pick = candidate
+					pickCost = cost
+				}
+			}
+			ArrayRemove( free, pick )
+			file.fdAssign[ pick ] <- job.titan
+			budget--
+		}
+	}
+}
+
+function SortByDist( a, b )
+{
+	if ( a.dist < b.dist )
+		return -1
+	return a.dist > b.dist ? 1 : 0
+}
+
+// A doomed nuke titan ejects into a nuclear blast any moment (AutoTitan_NuclearPayload_DamageCallback):
+// added to file.nukes, so bots run from it like from a player's nuclear ejection (UpdateThreat).
+function NoteDoomedNukeTitan( titan )
+{
+	local until = Time() + BOT_FD_NUKE_DOOMED_TIME
+	foreach ( nuke in file.nukes )
+	{
+		if ( "titan" in nuke && nuke.titan == titan )
+		{
+			nuke.pos = titan.GetOrigin()
+			nuke.until = until
+			return
+		}
+	}
+	file.nukes.append( { pos = titan.GetOrigin(), team = titan.GetTeam(), until = until, titan = titan } )
+}
+
+// A spot along one of the waves' routes (TowerDefense_AddRoute: from where they come in to the
+// harvester), on the route the fewest teammates patrol; a ring around the harvester without routes.
+function PickDefensePatrolSpot( bot, brain, harvester )
+{
+	local nav = NavGetNodeCount() > 0 ? GetNavCache() : null
+	local routes = "TowerDefenseRoutes" in level ? level.TowerDefenseRoutes : {}
+	if ( routes.len() > 0 )
+	{
+		local used = {}
+		foreach ( mate in GetTeammateBrains( bot ) )
+		{
+			local alias = mate.brain.fdPatrolRoute
+			if ( alias != null )
+				used[ alias ] <- ( alias in used ? used[ alias ] : 0 ) + 1
+		}
+		local best = []
+		local bestUse = 1000
+		foreach ( alias, route in routes )
+		{
+			local use = alias in used ? used[ alias ] : 0
+			if ( alias == brain.fdPatrolRoute )
+				use++		// a change of route when another is as free
+			if ( use < bestUse )
+			{
+				best = []
+				bestUse = use
+			}
+			if ( use == bestUse )
+				best.append( alias )
+		}
+		local alias = best[ RandomInt( best.len() ) ]
+		brain.fdPatrolRoute = alias
+		for ( local i = 0; i < 4; i++ )
+		{
+			local spot = GetRoutePoint( routes[ alias ], RandomFloat( BOT_FD_PATROL_FRAC_MIN, BOT_FD_PATROL_FRAC_MAX ) )
+			if ( nav == null )
+				return spot
+			local node = FindNodeNear( nav, spot, BOT_NAV_CELL )
+			if ( node != null )
+				return node
+		}
+	}
+
+	brain.fdPatrolRoute = null
+	for ( local i = 0; i < 6; i++ )
+	{
+		local yaw = RandomFloat( 0.0, 2.0 * PI )
+		local dist = RandomFloat( BOT_FD_GUARD_MIN, BOT_FD_GUARD_MAX )
+		local spot = harvester + Vector( cos( yaw ) * dist, sin( yaw ) * dist, 0 )
+		if ( nav == null )
+			return spot
+		local node = FindNodeNear( nav, spot, BOT_NAV_CELL )
+		if ( node != null )
+			return node
+	}
+	return harvester
+}
+
+// The point at fraction t (0..1) of a route's length, walking its points in order.
+function GetRoutePoint( route, t )
+{
+	local total = 0.0
+	for ( local i = 1; i < route.len(); i++ )
+		total += Distance( route[ i - 1 ], route[ i ] )
+	local left = total * t
+	for ( local i = 1; i < route.len(); i++ )
+	{
+		local leg = Distance( route[ i - 1 ], route[ i ] )
+		if ( left <= leg && leg > 0.0 )
+			return route[ i - 1 ] + ( route[ i ] - route[ i - 1 ] ) * ( left / leg )
+		left -= leg
+	}
+	return route[ route.len() - 1 ]
+}
+
+// Sentry turrets handed out between waves (GiveSentryTurret: player.s.sentryTurretCount). The bot picks
+// a spot first (PickTurretSpot: outdoors, open all around, overlooking the waves' routes; set up in a
+// building or a corridor they covered nothing), walks there (GetDefenseGoal) and sets it up facing the
+// routes. The placement goes through PilotBots_PlaceSentryTurret in sv_pilotbots.nut, as the HUD's
+// placement command would. Without a nav graph: where it stands, facing out from the harvester.
+function UpdateDefenseTurret( bot, brain )
+{
+	local now = Time()
+	if ( !( "sentryTurretCount" in bot.s ) || bot.s.sentryTurretCount <= 0 )
+	{
+		brain.fdTurretSpot = null
+		return
+	}
+	if ( now < brain.fdNextTurretTry )
+		return
+	brain.fdNextTurretTry = now + 0.5
+	if ( !IsFrontierDefense() || !( "PilotBots_PlaceSentryTurret" in getroottable() ) )
+		return
+
+	if ( brain.fdTurretSpot == null || now > brain.fdTurretUntil )
+	{
+		local pick = PickTurretSpot( bot, brain )
+		if ( pick == null )
+		{
+			brain.fdNextTurretTry = now + 5.0
+			if ( NavGetNodeCount() == 0 )
+				PlaceTurretHere( bot )
+			return
+		}
+		brain.fdTurretSpot = pick.pos
+		brain.fdTurretYaw = pick.yaw
+		brain.fdTurretUntil = now + BOT_FD_TURRET_GIVE_UP
+		return
+	}
+
+	local toSpot = brain.fdTurretSpot - bot.GetOrigin()
+	if ( !bot.IsOnGround() || Length2D( toSpot ) > BOT_FD_TURRET_REACHED || fabs( toSpot.z ) > 64.0 )
+		return
+	local ground = TraceLine( brain.fdTurretSpot + Vector( 0, 0, 40 ), brain.fdTurretSpot - Vector( 0, 0, 120 ), bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+	local placed = ground.fraction < 1.0 && ground.fraction > 0.0
+		&& PilotBots_PlaceSentryTurret( bot, ground.endPos, Vector( 0, brain.fdTurretYaw, 0 ) )
+	if ( placed && "PilotBots_Log" in getroottable() )
+		PilotBots_Log( "sentry turret: " + bot.GetPlayerName() + format( " set one up at %.0f %.0f %.0f", ground.endPos.x, ground.endPos.y, ground.endPos.z ) )
+	brain.fdTurretSpot = null
+}
+
+// The best of BOT_FD_TURRET_CANDIDATES nav nodes BOT_FD_TURRET_MIN_DIST..BOT_FD_TURRET_DIST from the
+// harvester: { pos, yaw } or null. Indoors (a roof overhead) is out; then open sight all around, route
+// points in sight (where the waves walk) and a bit of height win. Not next to a turret already up or
+// another bot's spot.
+function PickTurretSpot( bot, brain )
+{
+	if ( NavGetNodeCount() == 0 )
+		return null
+	local nav = GetNavCache()
+	local harvester = GetHarvesterPos()
+	local team = bot.GetTeam()
+
+	local candidates = []
+	local reach = ( BOT_FD_TURRET_DIST / BOT_NAV_CELL ).tointeger() + 1
+	for ( local dx = -reach; dx <= reach; dx++ )
+	{
+		for ( local dy = -reach; dy <= reach; dy++ )
+		{
+			local key = NavCellKey( harvester.x + dx * BOT_NAV_CELL, harvester.y + dy * BOT_NAV_CELL )
+			if ( !( key in nav.cells ) )
+				continue
+			foreach ( index in nav.cells[ key ] )
+			{
+				local dist = Distance( nav.positions[ index ], harvester )
+				if ( dist >= BOT_FD_TURRET_MIN_DIST && dist <= BOT_FD_TURRET_DIST )
+					candidates.append( index )
+			}
+		}
+	}
+	if ( candidates.len() == 0 )
+		return null
+
+	// Route points the turret should see: a few along each of the waves' routes.
+	local watch = []
+	if ( "TowerDefenseRoutes" in level )
+	{
+		foreach ( alias, route in level.TowerDefenseRoutes )
+		{
+			foreach ( t in [ 0.3, 0.55, 0.8 ] )
+				watch.append( GetRoutePoint( route, t ) + Vector( 0, 0, 48 ) )
+		}
+	}
+	local taken = []
+	foreach ( mate in GetTeammateBrains( bot ) )
+	{
+		if ( mate.brain.fdTurretSpot != null )
+			taken.append( mate.brain.fdTurretSpot )
+	}
+
+	local best = null
+	local bestScore = -1.0
+	for ( local n = 0; n < BOT_FD_TURRET_CANDIDATES && candidates.len() > 0; n++ )
+	{
+		local pick = RandomInt( candidates.len() )
+		local index = candidates[ pick ]
+		candidates.remove( pick )
+		local pos = nav.positions[ index ]
+		if ( IsNodeIndoor( nav, index ) )
+			continue
+		if ( GetNPCArrayEx( "npc_turret_sentry", team, pos, BOT_FD_TURRET_SPACING ).len() > 0 )
+			continue
+		local crowded = false
+		foreach ( other in taken )
+		{
+			if ( Distance( other, pos ) < BOT_FD_TURRET_SPACING )
+				crowded = true
+		}
+		if ( crowded )
+			continue
+
+		local eye = pos + Vector( 0, 0, 56 )
+		local open = 0.0
+		for ( local i = 0; i < 12; i++ )
+		{
+			local yaw = i * 30.0 * PI / 180.0
+			local dir = Vector( cos( yaw ), sin( yaw ), 0 )
+			open += TraceLine( eye, eye + dir * BOT_FD_TURRET_VIEW_DIST, null, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE ).fraction
+		}
+		open /= 12.0
+
+		local seen = 0
+		local look = Vector( 0, 0, 0 )
+		foreach ( point in watch )
+		{
+			if ( Distance( eye, point ) > BOT_FD_TURRET_ROUTE_DIST )
+				continue
+			if ( TraceLine( eye, point, null, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE ).fraction < 0.98 )
+				continue
+			seen++
+			look = look + Normalize2D( point - eye )
+		}
+		local covered = watch.len() > 0 ? seen.tofloat() / watch.len() : 0.0
+		local height = BotClamp( ( pos.z - harvester.z ) / 300.0, 0.0, 1.0 )
+		local score = open * 2.0 + covered * 3.0 + height * 0.5
+		if ( score > bestScore )
+		{
+			bestScore = score
+			// Facing the route points it covers, else away from the harvester.
+			local face = Length2D( look ) > 0.1 ? look : pos - harvester
+			best = { pos = pos, yaw = VectorToAngles( Vector( face.x, face.y, 0 ) ).y, open = open, seen = seen }
+		}
+	}
+	if ( best != null && "PilotBots_Log" in getroottable() )
+		PilotBots_Log( "sentry turret: " + bot.GetPlayerName() + format( " picked %.0f %.0f %.0f (open %.2f, %d route points in sight)", best.pos.x, best.pos.y, best.pos.z, best.open, best.seen ) )
+	return best
+}
+
+// No nav graph to pick from: where the bot stands near the harvester, facing out.
+function PlaceTurretHere( bot )
+{
+	local harvester = GetHarvesterPos()
+	local origin = bot.GetOrigin()
+	if ( !bot.IsOnGround() || Distance( origin, harvester ) > BOT_FD_TURRET_DIST || IsUnderRoof( origin ) )
+		return
+	local out = Normalize2D( origin - harvester )
+	if ( Length2D( out ) < 0.5 )
+		return
+	local spot = origin + out * 64.0
+	local ground = TraceLine( spot + Vector( 0, 0, 40 ), spot - Vector( 0, 0, 120 ), bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+	if ( ground.fraction >= 1.0 || ground.fraction <= 0.0 )
+		return
+	if ( GetNPCArrayEx( "npc_turret_sentry", bot.GetTeam(), ground.endPos, BOT_FD_TURRET_SPACING ).len() > 0 )
+		return
+	if ( PilotBots_PlaceSentryTurret( bot, ground.endPos, Vector( 0, VectorToAngles( out ).y, 0 ) ) && "PilotBots_Log" in getroottable() )
+		PilotBots_Log( "sentry turret: " + bot.GetPlayerName() + " set one up where it stood" )
+}
+
 function GetObjectivePoint( bot, brain )
 {
 	local hardpoint = UpdateCapturePoint( bot, brain )
 	if ( hardpoint == null )
 		return null
+	// A titan standing on a point it only holds sits in the way in (they're narrow, and the whole team
+	// walks through): it keeps its distance and goes about its fight instead.
+	if ( bot.IsTitan() && !CapturePointNeedsUs( bot, hardpoint ) && Distance( bot.GetOrigin(), hardpoint.GetOrigin() ) < BOT_CP_TITAN_CLEAR_DIST )
+	{
+		brain.cpNear = false
+		brain.cpOnPoint = false
+		brain.cpHolding = false
+		return null
+	}
 	return GetCapturePointGoal( bot, brain, hardpoint )
 }
 
@@ -10274,6 +11448,22 @@ function GetPilotCombatMove( bot, brain, targetIsTitan )
 	// Grunts and spectres are no match for a pilot: push right in on them (shooting on the way,
 	// kicking when close) instead of trading shots from cover like against another pilot.
 	local vsInfantry = !targetIsTitan && !brain.target.IsPlayer()
+	// A suicide spectre: never let it close in. Back off while side-stepping (it runs straight at
+	// us), hold and shoot once it's far enough.
+	if ( IsBotSuicideSpectre( brain.target ) )
+	{
+		brain.combatWallSeen = false
+		if ( Time() > brain.nextStrafeFlip )
+		{
+			brain.strafeDir = -brain.strafeDir
+			brain.nextStrafeFlip = Time() + RandomFloat( BOT_COMBAT_STRAFE_MIN, BOT_COMBAT_STRAFE_MAX )
+		}
+		local sidestep = Vector( -dir.y, dir.x, 0 ) * brain.strafeDir
+		if ( dist < BOT_SUICIDE_KEEP_DIST )
+			return sidestep * 0.5 - dir
+		brain.combatHold = true
+		return sidestep
+	}
 	local preferred = targetIsTitan ? BOT_AT_PREFERRED_DIST : ( vsInfantry ? BOT_PILOT_RANGE_MIN : GetPilotPreferredDist( bot, brain ) )
 	local closeIn = dist > preferred
 
@@ -10433,9 +11623,20 @@ function GetTitanCombatMove( bot, brain )
 		// on it instead of standing underneath.
 		preferred = max( preferred, BOT_TITAN_ELEVATED_TARGET_DIST )
 	}
+	else if ( IsBotSuicideSpectre( target ) )
+	{
+		// Its blast takes a big bite out of a titan: shot from range, never walked up to and punched.
+		preferred = max( preferred, BOT_SUICIDE_KEEP_DIST_TITAN )
+	}
+	else if ( IsBotNukeTitan( target ) )
+	{
+		// Doomed, it goes nuclear next to the nearest player titan: worn down from range.
+		preferred = max( preferred, BOT_FD_NUKE_KEEP_DIST )
+	}
 	else
 	{
-		local wantsPunch = !IsTitanEntity( target ) || targetFrac < BOT_TITAN_PRESS_HEALTH || targetFrac < ownFrac
+		local wantsPunch = TitanMeleeAllowed( brain, target )
+			&& ( !IsTitanEntity( target ) || targetFrac < brain.lethality.titan.pressHealth || targetFrac < ownFrac )
 		if ( wantsPunch && Time() > brain.meleeBlockedUntil )
 			preferred = BOT_TITAN_MELEE_RUSH_DIST * 0.8
 	}
@@ -10767,6 +11968,9 @@ function UpdateFiring( bot, brain, canShoot )
 	if ( fireMode == "lock" )
 		return UpdateArcherFiring( bot, brain, weapon, angleOff, now )
 
+	if ( fireMode == "sniper" && !inTitan )
+		return UpdateSniperFiring( bot, brain, weapon, targetDist, now )
+
 	if ( !onTarget )
 	{
 		brain.firing = false
@@ -10819,6 +12023,48 @@ function UpdateFiring( bot, brain, canShoot )
 		brain.triggerPulse = !brain.triggerPulse
 		return brain.triggerPulse ? BOT_IN_ATTACK : 0
 	}
+	return BOT_IN_ATTACK
+}
+
+// Kraber: scoped in, then one press once the aim has settled near where AimAtTarget wants it (the
+// led, drop-corrected point), within about a body's width at that range. Then the bolt cycles.
+function UpdateSniperFiring( bot, brain, weapon, targetDist, now )
+{
+	// Released between shots, so the next press is a fresh one.
+	if ( brain.triggerPulse )
+	{
+		brain.triggerPulse = false
+		return 0
+	}
+	brain.firing = false
+	local inAds = false
+	try { inAds = weapon.IsWeaponInAds() }
+	catch ( e ) { inAds = brain.wantAds }
+	if ( !brain.wantAds || !inAds || weapon.GetWeaponPrimaryClipCount() <= 0 )
+	{
+		brain.sniperNearSince = 0.0
+		return 0
+	}
+
+	local tight = max( BOT_SNIPER_MIN_ANGLE, atan( BOT_SNIPER_HIT_RADIUS / max( targetDist, 1.0 ) ) * 180.0 / PI )
+	local off = GetAimAngleOff( brain, Vector( brain.aimIdealPitch, brain.aimIdealYaw, 0 ) )
+	if ( off > tight * BOT_SNIPER_NEAR_SCALE )
+	{
+		brain.sniperNearSince = 0.0
+		return 0
+	}
+	if ( brain.sniperNearSince == 0.0 )
+		brain.sniperNearSince = now
+	local held = now - brain.sniperNearSince
+	if ( now < brain.nextFireToggle )
+		return 0
+	if ( !( ( off <= tight && held >= BOT_SNIPER_SETTLE_TIME ) || held >= BOT_SNIPER_FORCE_TIME ) )
+		return 0
+
+	brain.triggerPulse = true
+	brain.firing = true
+	brain.sniperNearSince = 0.0
+	brain.nextFireToggle = now + GetSniperBallistics( weapon ).cycle
 	return BOT_IN_ATTACK
 }
 
@@ -11302,6 +12548,17 @@ function AimAtTarget( bot, brain, target )
 	// a titan's guns are no laser, or titans just mow pilots down and the match snowballs.
 	local smallTarget = inTitan && !IsTitanEntity( target )
 	local aimError = brain.skill.aimError * ( inTitan ? ( smallTarget ? BOT_TITAN_VS_SMALL_AIM_ERROR_SCALE : BOT_TITAN_AIM_ERROR_SCALE ) : 1.0 )
+	local activeWeapon = bot.GetActiveWeapon()
+	local sniper = !inTitan && IsValid( activeWeapon ) && activeWeapon.GetWeaponClassName() == BOT_SNIPER_CLASS
+	if ( sniper )
+		aimError *= BOT_SNIPER_AIM_ERROR_SCALE
+	// Elite titan with a long-range gun: a marksman's aim, steady through its own dashes, every shot led.
+	local marksman = inTitan && brain.lethality.titan.longRangeAimScale < 1.0 && IsLongRangeTitanWeapon( activeWeapon )
+	if ( marksman )
+		aimError *= brain.lethality.titan.longRangeAimScale
+	// Only a shape in the electric smoke: guessing (see UpdateTarget).
+	if ( brain.inSmokeAim )
+		aimError *= brain.lethality.level >= 3 ? BOT_SMOKE_AIM_ERROR_MAX : BOT_SMOKE_AIM_ERROR_HIGH
 	local eye = bot.EyePosition()
 	if ( brain.aimErrTarget != target )
 	{
@@ -11327,6 +12584,8 @@ function AimAtTarget( bot, brain, target )
 		wobble += 0.5
 	if ( brain.wantAds )
 		wobble *= 0.5
+	if ( marksman )
+		wobble = 1.0 + ( wobble - 1.0 ) * BOT_TITAN_MARKSMAN_WOBBLE
 
 	local noise = aimError * BOT_AIM_NOISE * wobble
 	brain.aimErrYaw = brain.aimErrYaw * BOT_AIM_SETTLE + RandomFloat( -noise, noise )
@@ -11359,10 +12618,19 @@ function AimAtTarget( bot, brain, target )
 	local speed = BotGetProjectileSpeed( bot.GetActiveWeapon() )
 	if ( speed > 0.0 )
 		leadTime += Distance( eye, point ) / speed
+	// (A Kraber round is slow enough at range that it's always led, whatever this bot's habit.)
+	if ( sniper )
+		leadSkill = max( leadSkill, 0.9 )
+	if ( marksman )
+		leadSkill = max( leadSkill, 1.0 )
 	leadTime = min( leadTime * leadSkill, BOT_LEAD_MAX_TIME )
 	point = point + ( targetVel - bot.GetVelocity() ) * leadTime
+	if ( sniper )
+		point = point + Vector( 0, 0, BotGetSniperDrop( activeWeapon, Distance( eye, point ) ) )
 
 	local angles = VectorToAngles( point - eye )
+	brain.aimIdealYaw = angles.y
+	brain.aimIdealPitch = NormalizeYaw( angles.x )
 	AimTowards( brain, angles.y + brain.aimErrYaw, NormalizeYaw( angles.x ) + brain.aimErrPitch )
 }
 
@@ -11376,7 +12644,63 @@ function BotGetProjectileSpeed( weapon )
 	if ( fireMode == "lock" || fireMode == "guided" )
 		return 0.0
 	local weaponClass = weapon.GetWeaponClassName()
+	if ( weaponClass == BOT_SNIPER_CLASS )
+		return GetSniperBallistics( weapon ).speed
 	return weaponClass in file.projectileSpeeds ? file.projectileSpeeds[ weaponClass ] : 0.0
+}
+
+// The Kraber's round, from its weapon file (read once, logged): speed (0 = hitscan), how hard it
+// drops, and the bolt cycle between shots.
+function GetSniperBallistics( weapon )
+{
+	if ( "sniperBallistics" in file )
+		return file.sniperBallistics
+	local info = { speed = 0.0, gravity = 0.0, cycle = 1.3 }
+	local raw = {}
+	foreach ( key in [ "projectile_launch_speed", "bolt_speed", "bolt_gravity_enabled", "projectile_gravity_scale", "bolt_gravity_amount", "fire_rate" ] )
+	{
+		local value = null
+		try { value = weapon.GetWeaponInfoFileKeyField( key ) }
+		catch ( e ) {}
+		raw[ key ] <- value
+	}
+	if ( raw.projectile_launch_speed != null && raw.projectile_launch_speed.tofloat() > 0.0 )
+		info.speed = raw.projectile_launch_speed.tofloat()
+	else if ( raw.bolt_speed != null && raw.bolt_speed.tofloat() > 0.0 )
+		info.speed = raw.bolt_speed.tofloat()
+	if ( info.speed > 0.0 && raw.bolt_gravity_enabled != null && raw.bolt_gravity_enabled.tointeger() != 0 )
+	{
+		local scale = 1.0
+		if ( raw.projectile_gravity_scale != null )
+			scale = raw.projectile_gravity_scale.tofloat()
+		else if ( raw.bolt_gravity_amount != null )
+			scale = raw.bolt_gravity_amount.tofloat()
+		local gravity = 750.0
+		try { gravity = GetConVarFloat( "sv_gravity" ) }
+		catch ( e ) {}
+		info.gravity = gravity * scale
+	}
+	if ( raw.fire_rate != null && raw.fire_rate.tofloat() > 0.0 )
+		info.cycle = 1.0 / raw.fire_rate.tofloat() + 0.1
+	file.sniperBallistics <- info
+	local text = "kraber: speed " + info.speed + ", drop gravity " + info.gravity + format( ", %.2f s between shots (", info.cycle )
+	foreach ( key, value in raw )
+		text += key + "=" + value + " "
+	text += ")"
+	printt( "BotAI:", text )
+	if ( "PilotBots_Log" in getroottable() )
+		PilotBots_Log( text )
+	return info
+}
+
+// How far the Kraber round falls over this distance: aimed that much higher.
+function BotGetSniperDrop( weapon, dist )
+{
+	local info = GetSniperBallistics( weapon )
+	if ( info.speed <= 0.0 || info.gravity <= 0.0 )
+		return 0.0
+	local t = dist / info.speed
+	return 0.5 * info.gravity * t * t
 }
 
 // Mouse-like turning: big swings fast, the last few degrees slower (a fraction of what's left
@@ -11420,7 +12744,7 @@ function UpdateAds( bot, brain, isTitan, hasVisibleTarget )
 
 	// The Archer locks on (or guides its missile) only through the sights, at any range.
 	local fireMode = GetWeaponFireMode( weapon )
-	local needsAds = !isTitan && ( fireMode == "lock" || fireMode == "guided" )
+	local needsAds = !isTitan && ( fireMode == "lock" || fireMode == "guided" || fireMode == "sniper" )
 	local dist = Distance( bot.GetOrigin(), brain.target.GetOrigin() )
 	local tooClose = dist < ( isTitan ? BOT_TITAN_MELEE_RUSH_DIST * 1.5 : BOT_ADS_MIN_DIST )
 	if ( ( tooClose && !needsAds ) || Time() - brain.targetAcquiredTime < brain.skill.reaction * 0.5
@@ -11612,6 +12936,25 @@ function IsInBubbleShield( ent )
 }
 
 // Enemy pilot currently riding a titan (ours or anyone's).
+// Suicide spectres: the spectre subclass that runs at you and blows up (Frontier Overhaul sends
+// them in waves).
+function IsBotSuicideSpectre( ent )
+{
+	if ( !IsValid( ent ) || !ent.IsNPC() || ent.GetClassname() != "npc_spectre" )
+		return false
+	return IsSuicideSpectre( ent )
+}
+
+function IsSuicideSpectreNear( bot, radius )
+{
+	foreach ( spectre in GetNPCArrayEx( "npc_spectre", GetOtherTeam( bot.GetTeam() ), bot.GetOrigin(), radius.tointeger() ) )
+	{
+		if ( IsAlive( spectre ) && IsBotSuicideSpectre( spectre ) )
+			return true
+	}
+	return false
+}
+
 function IsRodeoing( ent )
 {
 	return ent.IsPlayer() && !ent.IsTitan() && IsValid( ent.GetTitanSoulBeingRodeoed() )
@@ -11671,6 +13014,25 @@ function UpdateWeaponChoice( bot, brain, isTitan )
 	local weapon = WantsAntiTitanWeapon( bot, brain ) ? GetBotUsableAntiTitanWeapon( bot ) : null
 	if ( weapon == null )
 		weapon = GetBotPilotPrimaryWeapon( bot )
+	// Kraber with a pilot or grunt right in its face: the sidearm (a scoped bolt action loses that).
+	if ( weapon != null && weapon.GetWeaponClassName() == BOT_SNIPER_CLASS && brain.evac == null
+		&& target != null && IsValid( target ) && !IsTitanEntity( target ) && now - brain.targetLastSeenTime < 0.5
+		&& Distance( bot.GetOrigin(), target.GetOrigin() ) < BOT_SNIPER_CLOSE_DIST )
+	{
+		local sidearm = GetPilotSideArmWeapon( bot )
+		if ( sidearm != null && sidearm.GetWeaponPrimaryClipCount() > 0 )
+		{
+			if ( !IsValid( active ) || active != sidearm )
+			{
+				bot.SetActiveWeapon( sidearm.GetWeaponClassName() )
+				brain.weaponWanted = sidearm
+				brain.weaponSwitchTime = now
+				brain.weaponCheckDone = false
+			}
+			brain.nextWeaponSwitchTime = now + BOT_SNIPER_CLOSE_HOLD
+			return
+		}
+	}
 	if ( weapon == null )
 		weapon = GetPilotSideArmWeapon( bot )
 	if ( weapon == null || ( IsValid( active ) && active == weapon ) )
@@ -11788,6 +13150,8 @@ function GetWeaponFireMode( weapon )
 		return "charge"
 	if ( weaponClass == "mp_weapon_smart_pistol" )
 		return "smart"
+	if ( weaponClass == BOT_SNIPER_CLASS )
+		return "sniper"
 	if ( weaponClass == BOT_FO_MINIGUN )
 		return "spin"
 	return null
@@ -11889,6 +13253,9 @@ function UpdateAbilities( bot, brain, isTitan, hasVisibleTarget )
 	// skewing the run).
 	if ( !isTitan && brain.evac != null )
 		return pressed
+
+	if ( isTitan )
+		pressed = pressed | UpdateTitanCore( bot, brain, hasVisibleTarget, healthFrac )
 
 	// Titan ordnance is held, not pressed: see UpdateTitanOrdnance.
 	if ( isTitan || now <= brain.nextOrdnanceTime )
@@ -12321,11 +13688,27 @@ function UpdateTitanOrdnance( bot, brain, hasVisibleTarget )
 	if ( brain.ordnanceHoldUntil > 0.0 )
 	{
 		local release = now >= brain.ordnanceHoldUntil || !IsValid( weapon )
-		if ( !release && brain.ordnanceMode == "charge" && now - brain.ordnanceHoldStart >= BOT_TITAN_ORDNANCE_LOCK_MIN )
-			release = !hasVisibleTarget || GetSmartAmmoLockCount( weapon ) >= BOT_TITAN_ORDNANCE_LOCKS
+		if ( !release && brain.ordnanceMode == "charge" )
+		{
+			// The game's lock never builds for bots (as with the smart pistol and the Archer): one lock per
+			// BOT_TITAN_MTM_LOCK_TIME of hold on the target, set from script (KeepTitanOrdnanceLock).
+			local target = brain.ordnanceTarget
+			if ( IsValid( target ) && IsAlive( target ) )
+			{
+				local maxLocks = min( GetSmartAmmoMaxLocks( weapon, target ), BOT_TITAN_ORDNANCE_LOCKS )
+				brain.ordnanceLocks = min( ( now - brain.ordnanceHoldStart ) / BOT_TITAN_MTM_LOCK_TIME, maxLocks.tofloat() )
+				brain.ordnanceLocks = max( brain.ordnanceLocks, GetSmartAmmoTargetFraction( weapon, target ) )
+				if ( now - brain.ordnanceHoldStart >= BOT_TITAN_ORDNANCE_LOCK_MIN )
+					release = !hasVisibleTarget || brain.ordnanceLocks >= maxLocks
+			}
+			else
+				release = true
+		}
 		if ( !release )
 			return BOT_IN_OFFHAND_ORDNANCE
 		brain.ordnanceHoldUntil = 0.0
+		// Let go: the charge ends and the missiles go out on the next usercmd, at whatever is locked then.
+		brain.ordnanceFireUntil = brain.ordnanceLocks >= 1.0 ? now + BOT_TITAN_ORDNANCE_FIRE_WINDOW : 0.0
 		brain.ordnanceVerifyAt = now + BOT_TITAN_ORDNANCE_VERIFY
 		brain.nextOrdnanceTime = now + BOT_TITAN_ORDNANCE_AFTER * brain.lethality.titan.ordnanceDelayScale
 		return 0
@@ -12338,10 +13721,15 @@ function UpdateTitanOrdnance( bot, brain, hasVisibleTarget )
 		{
 			local fired = weapon.GetWeaponPrimaryClipCount() < brain.ordnanceClip || !IsTitanOrdnanceReady( weapon )
 			local weaponClass = weapon.GetWeaponClassName()
-			if ( !fired && !( weaponClass in file.ordnanceMissReported ) )
+			local key = weaponClass + ( fired ? " fired" : " miss" )
+			if ( !( key in file.ordnanceMissReported ) )
 			{
-				file.ordnanceMissReported[ weaponClass ] <- true
-				printt( "BotAI:", bot.GetPlayerName(), "held", weaponClass, "(" + brain.ordnanceMode + ") but nothing fired" )
+				file.ordnanceMissReported[ key ] <- true
+				local line = "BotAI: " + bot.GetPlayerName() + " " + weaponClass + " (" + brain.ordnanceMode + "): "
+					+ ( fired ? "fired" : "held but nothing fired" ) + format( ", %.1f locks", brain.ordnanceLocks )
+				printt( line )
+				if ( "PilotBotsLog" in getroottable() )
+					PilotBotsLog( line )
 			}
 		}
 	}
@@ -12393,6 +13781,7 @@ function UpdateTitanOrdnance( bot, brain, hasVisibleTarget )
 				catch ( e ) {}
 				weapon.SmartAmmo_SetTarget( target, locks )
 				locked = IsSmartAmmoLocked( weapon )
+				brain.ordnanceLocks = locks
 			}
 			catch ( e ) {}
 			if ( !locked )
@@ -12430,7 +13819,38 @@ function UpdateTitanOrdnance( bot, brain, hasVisibleTarget )
 	brain.ordnanceHoldStart = now
 	brain.ordnanceHoldUntil = now + ( mode == "charge" ? BOT_TITAN_ORDNANCE_LOCK_MAX : BOT_TITAN_ORDNANCE_TAP_HOLD )
 	brain.ordnanceClip = weapon.GetWeaponPrimaryClipCount()
+	brain.ordnanceTarget = target
+	if ( mode == "charge" )
+		brain.ordnanceLocks = 0.0
+	else if ( mode == "lock" )
+		brain.ordnanceFireUntil = brain.ordnanceHoldUntil + BOT_TITAN_ORDNANCE_FIRE_WINDOW
+	else
+		brain.ordnanceTarget = null
 	return BOT_IN_OFFHAND_ORDNANCE
+}
+
+// Keeps the lock the held / just fired lock-on ordnance needs (Slaved Warheads, Multi-Target Missiles).
+// Run after UpdateLockWarning: taking the lock-on warning down clears its custom fraction source on the
+// victim, and that wiped the lock the press was about to fire at (the warning showed, nothing came).
+function KeepTitanOrdnanceLock( bot, brain )
+{
+	local target = brain.ordnanceTarget
+	if ( target == null )
+		return
+	local now = Time()
+	local holding = brain.ordnanceHoldUntil > 0.0
+	if ( ( !holding && now > brain.ordnanceFireUntil ) || !IsValid( target ) || !IsAlive( target ) )
+	{
+		brain.ordnanceTarget = null
+		brain.ordnanceFireUntil = 0.0
+		return
+	}
+	local weapon = bot.GetOffhandWeapon( 0 )
+	if ( !IsValid( weapon ) || brain.ordnanceLocks <= 0.01 )
+		return
+	if ( !weapon.SmartAmmo_IsEnabled() )
+		weapon.SmartAmmo_Enable()
+	weapon.SmartAmmo_SetTarget( target, brain.ordnanceLocks )
 }
 
 // Satchels only go off on the clacker: once an enemy is on top of one of ours (and we're clear of
@@ -12514,19 +13934,14 @@ function AimLob( bot, brain, spot, profile = null )
 function UpdateTitanDash( bot, brain, hasVisibleTarget, inEngageRange, forward, side )
 {
 	local now = Time()
+	// No dashing with an enemy rider on (one jumping off mid-dash gets thrown by the hull), nor
+	// right after it got off: the pilot is still against the hull, and a dash throws it sky-high.
+	// Checked first: it also keeps riderSeenTime fresh while we hold in our smoke, so a rider jumping
+	// off as the smoke ends still blocks the dash (the smoke check used to skip that refresh).
+	if ( IsRiderNear( bot, brain ) )
+		return 0
 	// A dash would carry us out of our own electric smoke with a rider still on.
 	if ( IsHoldingInSmoke( bot, brain ) )
-		return 0
-	// No dashing with an enemy rider on: one jumping off mid-dash gets thrown by the hull.
-	local riderSoul = bot.GetTitanSoul()
-	local rider = IsValid( riderSoul ) ? riderSoul.GetRiderEnt() : null
-	if ( IsValid( rider ) && rider.GetTeam() != bot.GetTeam() )
-	{
-		brain.riderSeenTime = now
-		return 0
-	}
-	// Nor right after it got off: the pilot is still against the hull, and a dash throws it sky-high.
-	if ( now - brain.riderSeenTime < BOT_TITAN_RIDER_DASH_BLOCK )
 		return 0
 
 	// Just got stuck (see TitanStuckResponse): dash out the way we're stepping, cooldown or not
@@ -12563,7 +13978,7 @@ function UpdateTitanDash( bot, brain, hasVisibleTarget, inEngageRange, forward, 
 	local breakAway = brain.fleeing && now - brain.fleeStartTime < 0.5
 	// Target in sight but still far: dash straight at it to start the brawl sooner.
 	local dashIn = hasVisibleTarget && !brain.fleeing && forward > 0.7
-		&& Distance( bot.GetOrigin(), brain.target.GetOrigin() ) > brain.titanPreferredDist + BOT_TITAN_DASH_IN_DIST
+		&& Distance( bot.GetOrigin(), brain.target.GetOrigin() ) > brain.titanPreferredDist + t.dashInDist
 	// On the way somewhere with the road clear ahead: dash now and then to get there sooner.
 	local travelDash = false
 	if ( !inEngageRange && !hasVisibleTarget && !brain.fleeing && forward > 0.9 && fabs( side ) < 0.3 && bot.IsOnGround() )
@@ -12572,7 +13987,7 @@ function UpdateTitanDash( bot, brain, hasVisibleTarget, inEngageRange, forward, 
 		local chest = bot.GetOrigin() + Vector( 0, 0, 100 )
 		if ( dir != null && HasClearLine( bot, chest, chest + dir * BOT_TITAN_DASH_CLEAR_DIST ) )
 		{
-			if ( RandomInt( 100 ) < BOT_TITAN_DASH_TRAVEL_CHANCE )
+			if ( RandomInt( 100 ) < t.dashTravelChance )
 				travelDash = true
 			else
 				brain.nextDashTime = now + BOT_TITAN_DASH_TRAVEL_RETRY
@@ -12581,8 +13996,109 @@ function UpdateTitanDash( bot, brain, hasVisibleTarget, inEngageRange, forward, 
 	if ( !dodgeInFight && !breakAway && !dashIn && !travelDash )
 		return 0
 
-	brain.nextDashTime = now + RandomFloat( BOT_TITAN_DASH_COOLDOWN_MIN, BOT_TITAN_DASH_COOLDOWN_MAX ) * t.dashCooldownScale
+	local coreScale = IsBotTitanCoreActive( bot ) ? BOT_TITAN_CORE_DASH_SCALE : 1.0
+	brain.nextDashTime = now + RandomFloat( BOT_TITAN_DASH_COOLDOWN_MIN, BOT_TITAN_DASH_COOLDOWN_MAX ) * t.dashCooldownScale * coreScale
 	return BOT_IN_DODGE
+}
+
+function IsBotTitanCoreActive( bot )
+{
+	local soul = bot.GetTitanSoul()
+	return IsValid( soul ) && Time() < soul.GetCoreChargeExpireTime()
+}
+
+// Titan core (Damage Core on an Atlas, Shield Core on an Ogre, Dash Core on a Stryder): set off in a
+// titan fight, or when hurt with anything in sight. Ready is the HUD's "CORE READY" test (the soul's
+// next charge time has passed). A press that started nothing is retried a few times, then logged.
+function UpdateTitanCore( bot, brain, hasVisibleTarget, healthFrac )
+{
+	local soul = bot.GetTitanSoul()
+	if ( !IsValid( soul ) )
+		return 0
+	local doomed = false
+	try { doomed = bot.GetDoomedState() }
+	catch ( e ) {}
+	if ( doomed )
+		return 0
+
+	local now = Time()
+	if ( now < soul.GetCoreChargeExpireTime() )
+	{
+		if ( brain.corePressTime != null )
+		{
+			brain.corePressTime = null
+			brain.coreFails = 0
+			if ( !file.coreConfirmed )
+			{
+				file.coreConfirmed = true
+				printt( "BotAI:", bot.GetPlayerName(), "titan core started (offhand3 works)" )
+			}
+		}
+		return 0
+	}
+	if ( soul.GetNextCoreChargeAvailable() > now )
+	{
+		brain.coreReadySince = null
+		return 0
+	}
+
+	// Pressed and still not running: count it.
+	if ( brain.corePressTime != null && now - brain.corePressTime > 0.5 )
+	{
+		brain.corePressTime = null
+		brain.coreFails++
+		if ( brain.coreFails == BOT_TITAN_CORE_MAX_FAILS )
+			BotReportError( bot, "UpdateTitanCore", "core ready but " + BOT_TITAN_CORE_MAX_FAILS + " presses of offhand3 didn't start it" )
+	}
+	if ( brain.coreFails >= BOT_TITAN_CORE_MAX_FAILS || now < brain.nextCoreTry )
+		return 0
+
+	if ( brain.coreReadySince == null )
+		brain.coreReadySince = now
+	if ( now - brain.coreReadySince < brain.lethality.titan.coreDelay )
+		return 0
+
+	if ( !hasVisibleTarget || !IsValid( brain.target ) )
+		return 0
+	local titanFight = IsTitanEntity( brain.target )
+		&& Distance( bot.GetOrigin(), brain.target.GetOrigin() ) < brain.titanPreferredDist + BOT_TITAN_ENGAGE_MARGIN
+	if ( !titanFight && healthFrac >= BOT_TITAN_CORE_LOW_HEALTH )
+		return 0
+
+	brain.nextCoreTry = now + BOT_TITAN_CORE_RETRY
+	brain.corePressTime = now
+	return BOT_IN_OFFHAND_CORE
+}
+
+// Elite titans (meleeOnlyBelow) only go hand to hand with an enemy titan that's nearly done; pilots,
+// grunts and riders as usual. Everyone else: always.
+function TitanMeleeAllowed( brain, target )
+{
+	local gate = brain.lethality.titan.meleeOnlyBelow
+	if ( gate <= 0.0 || !IsTitanEntity( target ) )
+		return true
+	return target.GetHealth().tofloat() / max( target.GetMaxHealth(), 1 ) < gate
+}
+
+function IsLongRangeTitanWeapon( weapon )
+{
+	if ( !IsValid( weapon ) )
+		return false
+	local weaponClass = weapon.GetWeaponClassName()
+	return weaponClass in file.titanWeaponRanges && file.titanWeaponRanges[ weaponClass ].min >= BOT_TITAN_LONG_RANGE_MIN
+}
+
+// Titan: an enemy is riding us, or got off less than BOT_TITAN_RIDER_DASH_BLOCK ago (and is still
+// against the hull). No dash or punch then: a punch's push lands on the rider even though its
+// damage doesn't, and throws it far.
+function IsRiderNear( bot, brain )
+{
+	local now = Time()
+	local soul = bot.GetTitanSoul()
+	local rider = IsValid( soul ) ? soul.GetRiderEnt() : null
+	if ( IsValid( rider ) && rider.GetTeam() != bot.GetTeam() )
+		brain.riderSeenTime = now
+	return now - brain.riderSeenTime < BOT_TITAN_RIDER_DASH_BLOCK
 }
 
 // Enemy pilot closing in on us (or right next to us), not yet on board: the one to deal with
@@ -12604,7 +14120,9 @@ function FindRodeoThreat( bot, brain )
 			continue
 		local toUs = origin - enemy.GetOrigin()
 		local dist = Distance( origin, enemy.GetOrigin() )
-		if ( dist > BOT_SWAT_DIST || !CanSpotCloaked( bot, brain, enemy, dist, true ) || !CanSee( bot, eye, enemy ) )
+		if ( dist > BOT_SWAT_DIST || ( IsCloaked( enemy ) && dist > BOT_CLOAK_SWAT_DIST ) || !CanSee( bot, eye, enemy ) )
+			continue
+		if ( IsSmokeBetween( eye, enemy.GetWorldSpaceCenter() ) )
 			continue
 		local closing = enemy.GetVelocity().Dot( toUs * ( 1.0 / max( dist, 1.0 ) ) )
 		if ( dist > BOT_SWAT_CLOSE_DIST && closing < BOT_SWAT_APPROACH_SPEED )
@@ -12661,6 +14179,15 @@ function UpdateMelee( bot, brain, isTitan, hasVisibleTarget )
 	local target = brain.target
 	if ( IsRodeoing( target ) )
 		return
+	// Never at a suicide spectre, or with one close enough for the swing to land on it: the hit
+	// sets it off right in our face.
+	if ( IsBotSuicideSpectre( target ) || IsSuicideSpectreNear( bot, BOT_SUICIDE_MELEE_CLEARANCE ) || IsBotNukeTitan( target ) )
+		return
+	// Nor with a rider on us or just off: the punch would throw it.
+	if ( isTitan && IsRiderNear( bot, brain ) )
+		return
+	if ( isTitan && !swat && !TitanMeleeAllowed( brain, target ) )
+		return
 	// On foot a kick only ever goes at pilots and grunts: never at a titan (the user in one got
 	// kicked at), not while running away or for the evac ship, and not with an enemy titan right
 	// there, since the game's melee cone picks whatever is in front and that would be the titan.
@@ -12715,6 +14242,13 @@ function BotMeleeFollowUp( bot, brain )
 		}
 		if ( !bot.PlayerMelee_IsAttackActive() )
 			break
+		// The pilot swatted at mid-air got on during the swing: no hit (it would land on the rider,
+		// and the push throws it far). Counted as connected so it isn't a miss.
+		if ( bot.IsTitan() && IsRiderNear( bot, brain ) )
+		{
+			connected = true
+			break
+		}
 		if ( !IsValid( bot.PlayerMelee_GetAttackHitEntity() ) )
 			CodeCallback_OnMeleeAttackAnimEvent( bot )
 		if ( IsValid( bot.PlayerMelee_GetAttackHitEntity() ) )

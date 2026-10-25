@@ -1,17 +1,24 @@
 ﻿; Instalador do Pilot Bots para R1Delta
 ; Instala os arquivos da mod em qualquer versao do cliente (pastas app-* do launcher ou outra pasta escolhida).
-; A tier0.dll oficial nao e substituida: o codigo nativo dos bots fica em pilotbots.dll e o pbinject
-; acrescenta uma entrada de importacao na tier0.dll para o Windows carregar a pilotbots.dll junto.
-; Faz backup dos arquivos originais (inclusive a tier0.dll) e restaura tudo ao desinstalar.
+; A tier0.dll oficial nao e substituida: o codigo nativo dos bots fica em pilotbots.dll e o
+; PilotBotsSetupHelper acrescenta uma entrada de importacao na tier0.dll para o Windows carregar a
+; pilotbots.dll junto. Faz backup dos arquivos originais (inclusive a tier0.dll) e restaura tudo ao desinstalar.
 
 #define AppName "Pilot Bots para R1Delta"
-#define AppVer "2.1.2"
+; Mesma versao de native/src/version.h.
+#define AppVer "2.1.7"
 
 [Setup]
 AppId={{6B0C0E55-4F55-4C57-9D55-7B1C5B07B075}
 AppName={#AppName}
 AppVersion={#AppVer}
 AppPublisher=lcvb1997
+VersionInfoVersion={#AppVer}.0
+VersionInfoCompany=lcvb1997
+VersionInfoDescription=Pilot Bots for R1Delta installer
+VersionInfoProductName=Pilot Bots for R1Delta
+VersionInfoProductVersion={#AppVer}
+VersionInfoCopyright=Copyright (C) 2026 lcvb1997. GPL-3.0.
 DefaultDirName={localappdata}\PilotBotsR1Delta
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -19,7 +26,7 @@ DisableReadyPage=no
 PrivilegesRequired=lowest
 OutputDir=..\release
 OutputBaseFilename=PilotBots_R1Delta_Setup_{#AppVer}
-Compression=lzma2/ultra
+Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName={#AppName}
@@ -43,7 +50,7 @@ ptbr.NoneSelected=Marque pelo menos uma pasta.
 ptbr.CopyFail=Nao foi possivel copiar o arquivo abaixo. Feche o jogo e o launcher do R1Delta e tente de novo.
 ptbr.VersionWarn=Esta pasta e a versao %1, mas os scripts da mod foram feitos para a 2.14.x. Pode dar incompatibilidade. Instalar mesmo assim?
 ptbr.ModdedDll=A tier0.dll desta pasta e a versao modificada antiga do Pilot Bots (instalada a mao, sem backup):%n%1%n%nReinstale o R1Delta pelo launcher (ou restaure a tier0.dll original) e rode este instalador de novo. Esta pasta foi pulada.
-ptbr.InjectFail=Nao foi possivel preparar a tier0.dll desta pasta (erro %2). Feche o jogo e o launcher e tente de novo:%n%1
+ptbr.PrepareFail=Nao foi possivel preparar a tier0.dll desta pasta (erro %2). Feche o jogo e o launcher e tente de novo:%n%1
 ptbr.Done=Pilot Bots instalado em %1 pasta(s).
 en.PickTitle=Client versions
 en.PickSub=Choose which R1Delta folders get Pilot Bots.
@@ -56,7 +63,7 @@ en.NoneSelected=Tick at least one folder.
 en.CopyFail=Could not copy the file below. Close the game and the R1Delta launcher and try again.
 en.VersionWarn=This folder is version %1 but the mod scripts were made for 2.14.x. They may be incompatible. Install anyway?
 en.ModdedDll=The tier0.dll in this folder is the old modified Pilot Bots build (copied by hand, no backup):%n%1%n%nReinstall R1Delta from the launcher (or restore the original tier0.dll) and run this installer again. This folder was skipped.
-en.InjectFail=Could not prepare the tier0.dll in this folder (error %2). Close the game and the launcher and try again:%n%1
+en.PrepareFail=Could not prepare the tier0.dll in this folder (error %2). Close the game and the launcher and try again:%n%1
 en.Done=Pilot Bots installed into %1 folder(s).
 
 ru.PickTitle=Версии клиента
@@ -70,7 +77,7 @@ ru.NoneSelected=Отметьте хотя бы одну папку.
 ru.CopyFail=Не удалось скопировать файл ниже. Закройте игру и лаунчер R1Delta и повторите попытку.
 ru.VersionWarn=Эта папка — версия %1, а скрипты мода сделаны для 2.14.x. Возможна несовместимость. Всё равно установить?
 ru.ModdedDll=tier0.dll в этой папке — старая изменённая сборка Pilot Bots (скопирована вручную, без резервной копии):%n%1%n%nПереустановите R1Delta через лаунчер (или верните оригинальную tier0.dll) и запустите установщик снова. Эта папка пропущена.
-ru.InjectFail=Не удалось подготовить tier0.dll в этой папке (ошибка %2). Закройте игру и лаунчер и повторите попытку:%n%1
+ru.PrepareFail=Не удалось подготовить tier0.dll в этой папке (ошибка %2). Закройте игру и лаунчер и повторите попытку:%n%1
 ru.Done=Pilot Bots установлен в папок: %1.
 zh.PickTitle=客户端版本
 zh.PickSub=选择要安装 Pilot Bots 的 R1Delta 文件夹。
@@ -83,16 +90,18 @@ zh.NoneSelected=请至少勾选一个文件夹。
 zh.CopyFail=无法复制下面的文件。请关闭游戏和 R1Delta 启动器后重试。
 zh.VersionWarn=此文件夹版本为 %1,但模组脚本是为 2.14.x 制作的。可能不兼容。仍要安装吗?
 zh.ModdedDll=此文件夹中的 tier0.dll 是旧版修改过的 Pilot Bots(手动复制,没有备份):%n%1%n%n请通过启动器重新安装 R1Delta(或恢复原始 tier0.dll),然后再次运行此安装程序。已跳过此文件夹。
-zh.InjectFail=无法处理此文件夹中的 tier0.dll(错误 %2)。请关闭游戏和启动器后重试:%n%1
+zh.PrepareFail=无法处理此文件夹中的 tier0.dll(错误 %2)。请关闭游戏和启动器后重试:%n%1
 zh.Done=Pilot Bots 已安装到 %1 个文件夹。
 
 [Files]
 Source: "payload\POMotorNativoBots\*"; DestDir: "{app}\payload\bin_delta"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "payload\POScriptsIABots\*"; DestDir: "{app}\payload\scripts\vscripts"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "payload\POMenuETextos\*"; DestDir: "{app}\payload\resource"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "ferramentas\pbinject.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "ferramentas\PilotBotsSetupHelper.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
+; o mesmo utilitario com o nome antigo (ate a 2.1.6)
+Type: files; Name: "{app}\pbinject.exe"
 ; payload de uma versao anterior: arquivos que sairam da mod nao podem ser copiados de novo
 Type: filesandordirs; Name: "{app}\payload"
 
@@ -334,7 +343,7 @@ begin
   end;
   if not FileExists(Tier0Bak) then
   begin
-    MsgBox(FmtMessage(CustomMessage('InjectFail'), [Tier0Dst, 'backup']), mbError, MB_OK);
+    MsgBox(FmtMessage(CustomMessage('PrepareFail'), [Tier0Dst, 'backup']), mbError, MB_OK);
     Exit;
   end;
 
@@ -359,11 +368,11 @@ begin
     end;
   end;
 
-  { pbinject deixa como esta uma tier0.dll que ja tem a importacao (e retorna 0). }
-  if not Exec(ExpandConstant('{app}\pbinject.exe'), '"' + Tier0Dst + '" "' + Tier0Dst + '"', '',
+  { PilotBotsSetupHelper deixa como esta uma tier0.dll que ja tem a importacao (e retorna 0). }
+  if not Exec(ExpandConstant('{app}\PilotBotsSetupHelper.exe'), '"' + Tier0Dst + '" "' + Tier0Dst + '"', '',
               SW_HIDE, ewWaitUntilTerminated, Rc) or (Rc <> 0) then
   begin
-    MsgBox(FmtMessage(CustomMessage('InjectFail'), [Tier0Dst, IntToStr(Rc)]), mbError, MB_OK);
+    MsgBox(FmtMessage(CustomMessage('PrepareFail'), [Tier0Dst, IntToStr(Rc)]), mbError, MB_OK);
     Exit;
   end;
   InstalledCount := InstalledCount + 1;

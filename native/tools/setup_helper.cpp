@@ -1,11 +1,13 @@
-// pbinject - adds an import of pilotbots.dll!PilotBots_Init to a PE32+ DLL (R1Delta's tier0.dll),
-// so Windows loads pilotbots.dll together with it. The original import table is left in place;
-// a new section holds a copy of the descriptors plus the new one.
+// PilotBotsSetupHelper - used by the Pilot Bots installer. Adds an import of
+// pilotbots.dll!PilotBots_Init to R1Delta's tier0.dll (a PE32+ DLL), so Windows loads pilotbots.dll
+// together with it. The original import table is left in place; a new section holds a copy of the
+// descriptors plus the new one. The installer backs up the original tier0.dll and restores it on
+// uninstall.
 //
-//   pbinject <in.dll> <out.dll>     inject (out may equal in); exit 0 also when already injected
-//   pbinject --check <dll>          exit 0 if injected, 1 if not
+//   PilotBotsSetupHelper <in.dll> <out.dll>   add the import (out may equal in); exit 0 also when present
+//   PilotBotsSetupHelper --check <dll>        exit 0 if the import is present, 1 if not
 //
-// Exit codes: 0 ok, 1 not injected (--check), 2 usage, 3 io error, 4 unsupported PE.
+// Exit codes: 0 ok, 1 import not present (--check), 2 usage, 3 io error, 4 unsupported PE.
 
 #include <windows.h>
 #include <cstdio>
@@ -87,7 +89,7 @@ struct Pe {
 	}
 };
 
-static bool IsInjected(Pe& pe, std::vector<IMAGE_IMPORT_DESCRIPTOR>& descs)
+static bool HasImport(Pe& pe, std::vector<IMAGE_IMPORT_DESCRIPTOR>& descs)
 {
 	const IMAGE_DATA_DIRECTORY& dir = pe.nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
 	long long o = pe.Off(dir.VirtualAddress);
@@ -113,7 +115,7 @@ int main(int argc, char** argv)
 {
 	bool check = argc == 3 && strcmp(argv[1], "--check") == 0;
 	if (!check && argc != 3) {
-		fprintf(stderr, "usage: pbinject <in.dll> <out.dll> | pbinject --check <dll>\n");
+		fprintf(stderr, "usage: PilotBotsSetupHelper <in.dll> <out.dll> | PilotBotsSetupHelper --check <dll>\n");
 		return 2;
 	}
 	const char* in = check ? argv[2] : argv[1];
@@ -129,13 +131,13 @@ int main(int argc, char** argv)
 		return 4;
 	}
 	std::vector<IMAGE_IMPORT_DESCRIPTOR> descs;
-	bool injected = IsInjected(pe, descs);
+	bool present = HasImport(pe, descs);
 	if (check) {
-		printf("%s\n", injected ? "injected" : "not injected");
-		return injected ? 0 : 1;
+		printf("%s\n", present ? "import present" : "import not present");
+		return present ? 0 : 1;
 	}
-	if (injected) {
-		printf("already injected\n");
+	if (present) {
+		printf("import already present\n");
 		return WriteAll(argv[2], data) ? 0 : 3;
 	}
 	if (descs.empty()) {
@@ -210,6 +212,6 @@ int main(int argc, char** argv)
 		fprintf(stderr, "cannot write %s\n", argv[2]);
 		return 3;
 	}
-	printf("injected %s!%s into %s\n", kDll, kFunc, argv[2]);
+	printf("added import %s!%s to %s\n", kDll, kFunc, argv[2]);
 	return 0;
 }

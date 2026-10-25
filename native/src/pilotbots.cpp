@@ -26,7 +26,7 @@
 #include <vector>
 #include "MinHook.h"
 
-#define PILOTBOTS_VERSION "2.1.2"
+#include "version.h"
 
 //=============================================================================
 // Log: pilotbots.log next to this DLL (r1delta\bin_delta). The launcher starts the game with the
@@ -465,8 +465,10 @@ static __int64 __fastcall Hook_ChangeTeam(__int64 thisptr, unsigned int index)
 
 static bool CreateBot(int team, const char* name, char* outName, size_t outNameSize)
 {
-	if (!g_changeTeamOriginal)
+	if (!g_changeTeamOriginal) {
+		Log("CreateBot: ChangeTeam hook not installed");
 		return false;	// without the team hook the bot would join the wrong team
+	}
 
 	char botName[32];
 	if (name && name[0])
@@ -477,19 +479,23 @@ static bool CreateBot(int team, const char* name, char* outName, size_t outNameS
 	typedef CPluginBotManager* (*CreateInterfaceFn)(const char*, int*);
 	auto createInterface = reinterpret_cast<CreateInterfaceFn>(
 		GetProcAddress(reinterpret_cast<HMODULE>(g_server), "CreateInterface"));
-	if (!createInterface)
+	if (!createInterface) {
+		Log("CreateBot: server CreateInterface not found");
 		return false;
+	}
 	int rc = 0;
 	CPluginBotManager* manager = createInterface("BotManager001", &rc);
-	if (!manager)
+	if (!manager) {
+		Log("CreateBot: BotManager001 not available (rc %d)", rc);
 		return false;
+	}
 
 	s_botTeam = team;
 	s_creatingBot = true;
 	__int64 bot = manager->CreateBot(botName);
 	s_creatingBot = false;
 	if (!bot) {
-		Log("CreateBot('%s') failed", botName);
+		Log("CreateBot('%s', team %d) failed: the engine gave no client (no free slot?)", botName, team);
 		return false;
 	}
 	s_botCounter++;
@@ -889,7 +895,7 @@ static SQFuncReg g_serverRegs[] = {
 	MakeReg("BotClearInput", Script_BotClearInput, ".I", 2, "void", "entity bot", "Stop overriding a bot's usercmds."),
 	MakeReg("BotCreate", Script_BotCreate, ".is", 3, "string", "int team, string name",
 		"Create a bot player on a team with the given name (empty = BotNN). Returns its name, or an empty string on failure."),
-	MakeReg("BotGetDebugInfo", Script_BotGetDebugInfo, ".I", 2, "string", "entity bot", "Usercmd injection counters for a bot (debugging)."),
+	MakeReg("BotGetDebugInfo", Script_BotGetDebugInfo, ".I", 2, "string", "entity bot", "Usercmd counters for a bot (debugging)."),
 	MakeReg("NavGetNodeCount", Script_NavGetNodeCount, ".", 1, "int", "", "Number of nodes in the loaded AI node graph."),
 	MakeReg("NavGetNodePosition", Script_NavGetNodePosition, ".i", 2, "array", "int index", "Position of an AI node as [x, y, z]."),
 	MakeReg("NavFindPath", Script_NavFindPath, ".ffffffi", 8, "array",
@@ -1167,7 +1173,7 @@ static VOID CALLBACK OnDllNotification(ULONG reason, const LdrDllLoadedData* dat
 
 extern "C" __declspec(dllexport) int PilotBots_Init()
 {
-	// Exported so tier0.dll's injected import entry has something to bind to.
+	// Exported so the import entry the installer adds to tier0.dll has something to bind to.
 	return 1;
 }
 

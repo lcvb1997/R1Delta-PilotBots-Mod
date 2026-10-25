@@ -498,7 +498,7 @@ function UpdateMappedConVarFromPlaylist( conVarName, useBase = false  )
 
 
 // Pilot bots: the count is stored as is, the lethality as its menu index (the playlist holds the bot
-// skill level; normal when not set).
+// skill level; normal when not set, very high with Frontier Overhaul).
 // Everything the bot settings need is in this file and in autorun/sv_pilotbots_settings.nut (the lobby
 // side), not in _consts.nut or menu/_lobby.nut: mods that ship their own copy of those files would
 // otherwise drop the bot entries and break the whole match settings menu.
@@ -512,7 +512,11 @@ function UpdateBotConVarsFromPlaylist( useBase = false )
 	ClientCommand( "pm_bot_count " + count )
 	file.pmVarValues["pm_bot_count"] <- count.tofloat()
 
-	local skill = useBase ? GetCurrentPlaylistVarOrUseValueOriginal( "bot_lethality", "1" ) : GetCurrentPlaylistVarOrUseValue( "bot_lethality", "1" )
+	// Default lethality: very high with Frontier Overhaul, whose playlists put the soldiers at very high
+	// (riff_ai_lethality 2) and whose lobby sets bot_lethality to match (autorun/sv_pilotbots_settings.nut);
+	// normal otherwise. Reset to defaults reads the base playlist, which never has that lobby value.
+	local defaultSkill = GetCurrentPlaylistVarOrUseValueOriginal( "riff_ai_lethality", "0" ).tointeger() >= 2 ? "3" : "1"
+	local skill = useBase ? GetCurrentPlaylistVarOrUseValueOriginal( "bot_lethality", defaultSkill ) : GetCurrentPlaylistVarOrUseValue( "bot_lethality", defaultSkill )
 	skill = skill.tointeger()
 	// menu index -> bot skill level; must match sv_pilotbots_settings.nut
 	local skills = [

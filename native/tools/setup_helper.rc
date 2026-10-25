@@ -1,0 +1,32 @@
+// Version resource for PilotBotsSetupHelper.exe (see ../src/version.h).
+#include <winver.h>
+#include "../src/version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION		PILOTBOTS_VERSION_NUM
+PRODUCTVERSION	PILOTBOTS_VERSION_NUM
+FILEFLAGSMASK	VS_FFI_FILEFLAGSMASK
+FILEFLAGS		0
+FILEOS			VOS_NT_WINDOWS32
+FILETYPE		VFT_APP
+FILESUBTYPE		VFT2_UNKNOWN
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904b0"
+		BEGIN
+			VALUE "CompanyName",		PILOTBOTS_COMPANY
+			VALUE "FileDescription",	"Pilot Bots for R1Delta - setup helper (adds pilotbots.dll to the game's imports)"
+			VALUE "FileVersion",		PILOTBOTS_VERSION
+			VALUE "InternalName",		"PilotBotsSetupHelper"
+			VALUE "LegalCopyright",		PILOTBOTS_COPYRIGHT
+			VALUE "OriginalFilename",	"PilotBotsSetupHelper.exe"
+			VALUE "ProductName",		PILOTBOTS_PRODUCT
+			VALUE "ProductVersion",		PILOTBOTS_VERSION
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x409, 1200
+	END
+END
