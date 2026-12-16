@@ -161,8 +161,8 @@ function BotManager_OnPlayerKilled( player, damageInfo )
 
 function BotManagerEnabledForMode()
 {
-	// The bot natives come from tier0.dll (server/ai/bot_control.cpp). Without them (an older
-	// tier0.dll) these scripts do nothing and the game behaves like stock.
+	// The bot natives come from pilotbots.dll. Without it these scripts do nothing and the
+	// game behaves like stock.
 	if ( !( "BotCreate" in getroottable() ) )
 		return false
 
