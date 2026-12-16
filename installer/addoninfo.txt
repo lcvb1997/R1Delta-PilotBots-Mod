@@ -1,0 +1,8 @@
+"AddonInfo"
+{
+	"addontitle"		"Pilot Bots"
+	"addonauthor"		"lcvb1997"
+	"addonversion"		"2.2.0"
+	"addondescription"	"Script-driven pilot bots that fill matches, wallrun, call titans and fight like players. Set them up under Private Match > Match Settings > Pilot Bots."
+	"addonlocalization"	"resource/pilotbots_%language%.txt"
+}

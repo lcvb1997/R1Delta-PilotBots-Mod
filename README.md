@@ -7,6 +7,24 @@ The bots run, jump, wallrun, call in and pilot titans and fight using real playe
 
 ## Installation
 
+### R1Delta 5.x
+
+R1Delta 5 installs the game in a single `%LOCALAPPDATA%\R1Delta\current` folder (no more `app-*` folders), and the
+installer below still targets the 2.14 layout. Until it is updated, install with the script:
+
+1. Build (`build.bat`, see [Building](#building)): it produces `build\pilotbots.dll` and `build\PilotBotsSetupHelper.exe`
+   (the Inno Setup step at the end can fail if Inno Setup isn't installed; the script doesn't need it).
+2. Close the game and the R1Delta launcher.
+3. Run `powershell -ExecutionPolicy Bypass -File installer\install.ps1` (add `-Uninstall` to remove it).
+4. Host a private match: bot count and lethality are in the match settings menu.
+
+The script reads the Titanfall folder from the registry (`HKCU\Software\R1Delta`, `InstallPath`); pass `-GameRoot`
+and `-GameDir` to point it elsewhere. The launcher replaces `current` on every update, so run it again afterwards.
+
+### R1Delta 2.14.x
+
+Pilot Bots 2.2.0 and later need R1Delta 5.x. For 2.14.x, use Pilot Bots 2.1.7:
+
 1. Download `PilotBots_R1Delta_Setup_<version>.exe` from [Releases](../../releases).
 2. Close the game and the R1Delta launcher.
 3. Run the installer and tick the client versions (`app-*` folders) that should get the mod.
@@ -21,12 +39,18 @@ The installer is available in English, Portuguese, Russian and Chinese.
 
 - **`pilotbots.dll`**: the bots' native code (usercmd input for bots, pathfinding over the map's AI node graph,
   bot creation, the `pm_bot_count`/`pm_bot_lethality` convars). It hooks the game binaries directly
-  (`launcher.dll`, `server.dll`, `engine.dll`), which don't change between R1Delta versions.
-- **The official `tier0.dll` is not replaced.** The installer backs it up and `PilotBotsSetupHelper.exe` only adds one import
-  entry (`pilotbots.dll!PilotBots_Init`) so Windows loads `pilotbots.dll` along with it. Every R1Delta update
-  keeps all of its own fixes.
+  (`launcher.dll` and the listen server, `server_local.dll` on R1Delta 5.x).
+- **No official R1Delta binary is replaced.** `PilotBotsSetupHelper.exe` only adds one import entry
+  (`pilotbots.dll!PilotBots_Init`) to a module R1Delta loads, so Windows loads `pilotbots.dll` along with it. On
+  R1Delta 5.x that is the empty stub `bin_delta\nmcogame64.dll` (the `bin_tfo` DLLs are hash-checked by the launcher);
+  on 2.14.x it was `tier0.dll`. The original is backed up and restored on uninstall.
+- On R1Delta 5.x `pilotbots.dll` waits until R1Delta has installed its own hooks and chains onto them with MinHook,
+  so both run. Script natives are registered through the server VM's `RegisterFunction`, and the convars are
+  registered with the engine's `ICvar`.
 - **Scripts**: the bot brain (`mp/_pilotbots_ai.nut`, `mp/_pilotbots_botmanager.nut`), loaded by R1Delta autorun scripts
-  (`autorun/sv_pilotbots*.nut`) that hook into the match without editing the game's own scripts.
+  (`autorun/sv_pilotbots*.nut`) that hook into the match without editing the game's own scripts. On R1Delta 5.x
+  they are an R1Delta addon (`<Titanfall>\r1\addons\PilotBots`), so they are enabled and disabled from the game's
+  addon list and never overwrite game files.
 
 Before installing each hook the DLL checks the target bytes. If anything doesn't match it leaves that part alone
 and logs the reason to `r1delta\bin_delta\pilotbots.log`.
@@ -34,12 +58,28 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
 ### Limitations
 
 - Works when hosting from the game client (listen server). It has no effect on the dedicated server (`R1Delta_DS.exe`).
-- A few official files are still replaced (`_death_package.nut`, `_simulation.nut`, `mp_switchback.nut`,
-  `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), based on R1Delta 2.14.x. If a new R1Delta
-  version changes those same files, its changes are overwritten until the mod is updated. The installer warns
-  when installing into a version other than 2.14.x.
+- A few official files are still overridden (`_death_package.nut`, `_simulation.nut`, `mp_switchback.nut`,
+  `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), now merged with R1Delta 5.1.2's versions. If a
+  later R1Delta version changes those same files, the addon's copies hide those changes until the mod is updated.
+- Bots join Attrition, Team Deathmatch, Hardpoint, Coop and Titan Brawl. Other modes (including 5.1's new `bb`)
+  run without bots.
 
 ## Changelog
+
+### 2.2.0
+
+- **R1Delta 5.x support** (tested with R1Delta 5.1.2: TDM on Fracture and Hardpoint on Runoff with 7 bots).
+  - `pilotbots.dll` is loaded through an import in R1Delta's stub `bin_delta\nmcogame64.dll` instead of `tier0.dll`.
+  - Hooks wait for R1Delta's own and chain onto them; offsets and byte checks updated for 5.x.
+  - Script natives are registered with the server VM's `RegisterFunction`, and the convars with `ICvar`.
+    The squirrel API calls follow 5.x's signatures.
+  - The scripts, menu and texts are installed as an R1Delta addon in `<Titanfall>\r1\addons\PilotBots`.
+    R1Delta loads the addon's localization itself.
+  - The overridden official files are merged with R1Delta 5.1.2's (for example the new `bb` mode in
+    `menu_mode_select.nut`).
+  - New `installer\install.ps1` installs and uninstalls for 5.x. The Inno Setup installer (`PilotBots.iss`)
+    still has the 2.14.x layout and has not been ported yet.
+  - R1Delta 2.14.x is no longer supported; use 2.1.7 there.
 
 ### 2.1.7
 
@@ -225,12 +265,13 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
 | Folder | Contents |
 |---|---|
 | `native/src/pilotbots.cpp` | `pilotbots.dll` |
-| `native/tools/setup_helper.cpp` | `PilotBotsSetupHelper.exe`, the installer's tool that adds the import entry to `tier0.dll` |
+| `native/tools/setup_helper.cpp` | `PilotBotsSetupHelper.exe`, the installer's tool that adds the import entry (`nmcogame64.dll` on 5.x, `tier0.dll` on 2.14.x) |
 | `native/src/version.h` | version and file details for both binaries (`*.rc` version resources) |
 | `native/thirdparty/minhook` | [MinHook](https://github.com/TsudaKageyu/minhook) (own copy, separate from R1Delta's) |
-| `installer/PilotBots.iss` | installer (Inno Setup 6) |
-| `installer/payload/POScriptsIABots` | scripts → `r1delta\scripts\vscripts` |
-| `installer/payload/POMenuETextos` | menus and localization → `r1delta\resource` |
+| `installer/PilotBots.iss` | installer (Inno Setup 6), R1Delta 2.14.x |
+| `installer/install.ps1`, `installer/addoninfo.txt` | install script and addon description, R1Delta 5.x |
+| `installer/payload/POScriptsIABots` | scripts → `scripts\vscripts` (in the addon on 5.x, in `r1delta` on 2.14.x) |
+| `installer/payload/POMenuETextos` | menus and localization → `resource` (same) |
 | `installer/payload/POMotorNativoBots` | `pilotbots.dll` → `r1delta\bin_delta` (produced by the build) |
 
 ## Building
@@ -263,6 +304,15 @@ correções. Cada hook confere os bytes antes de ser instalado; problemas ficam 
 
 **Limitações:** só funciona ao hospedar pelo cliente (sem efeito no `R1Delta_DS.exe`). Alguns arquivos oficiais
 ainda são substituídos (feitos sobre o R1Delta 2.14.x); o resto entra por scripts autorun, sem alterar o jogo.
+
+**Instalação no R1Delta 5.x:** o instalador ainda é o da 2.14.x. Compile com `build.bat` e rode
+`installer\install.ps1` com o jogo e o launcher fechados (`-Uninstall` remove). A mod vira um addon do R1Delta em
+`<Titanfall>\r1\addons\PilotBots`, e a `pilotbots.dll` é carregada por uma importação no `bin_delta\nmcogame64.dll`
+(o módulo vazio do R1Delta) em vez da `tier0.dll`. Rode o script de novo depois de cada atualização do launcher.
+
+**Novidades da 2.2.0:** suporte ao R1Delta 5.x (testado no 5.1.2): carregamento pelo `nmcogame64.dll`, hooks
+encadeados nos do R1Delta, natives registradas pelo `RegisterFunction` da VM do servidor, scripts instalados como
+addon, arquivos oficiais substituídos mesclados com os do 5.1.2 e o novo `installer\install.ps1`.
 
 **Novidades da 2.1.7:**
 - **Instalador marcado pelo Windows Defender** (`Program:Win32/Contebrew.A!ml`, um falso positivo da verificação por

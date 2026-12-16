@@ -54,7 +54,8 @@ function main()
 	file.matchSettingDescLabel <- null
 
 	file.pmVarValues <- {}
-	file.modeSettingsName <- null
+	file.modeSettingsName <- null		// the private match mode, which the server checks the settings against
+	file.modeSettingsGameMode <- null	// its game mode, whose playlist vars hold the score and time limits
 
 
 	RegisterSignal( "OnCloseMatchSettingsMenu" )
@@ -76,16 +77,17 @@ function GetDisplayModes()
 	return [
 		"campaign_carousel",
 		"all",
-		"at",
+		"at+fireteam",
 		"cp",
-		"ctf+ctt",
+		"ctf+ctt+bb",
 		"coop",
 		"scv",
-		"ttdm",
+		"survival+survival_trios",
+		"ttdm+tffa+ttdm_turbo+tffa_turbo",
 		"mfd+mfdp+tmfd+tmfdp",
 		"lts+wlts",
-		"tdm+ps",
-		"ffa+gg+bce",
+		"tdm+ps+lf",
+		"ffa+gg+bce+wffa",
 	]
 }
 
@@ -93,7 +95,10 @@ function GetVariantMenuForEntry( entry )
 {
 	switch ( entry )
 	{
-		case "ctf+ctt":
+		case "at+fireteam":
+			return "ModeVariantAttritionMenu"
+
+		case "ctf+ctt+bb":
 			return "ModeVariantCTFMenu"
 
 		case "mfd+mfdp+tmfd+tmfdp":
@@ -102,11 +107,17 @@ function GetVariantMenuForEntry( entry )
 		case "lts+wlts":
 			return "ModeVariantLTSMenu"
 
-		case "tdm+ps":
+		case "tdm+ps+lf":
 			return "ModeVariantPilotMenu"
 
-		case "ffa+gg+bce":
+		case "ffa+gg+bce+wffa":
 			return "ModeVariantFFAMenu"
+
+		case "ttdm+tffa+ttdm_turbo+tffa_turbo":
+			return "ModeVariantTitanBrawlMenu"
+
+		case "survival+survival_trios":
+			return "ModeVariantSurvivalMenu"
 	}
 
 	return null
@@ -334,6 +345,7 @@ function OnOpenMatchSettingsMenu()
 
 	local modeName = GetModeNameForEnum( level.ui.privatematch_mode )
 	file.modeSettingsName = modeName
+	file.modeSettingsGameMode = GetGameModeOfPrivateMatchMode( modeName )
 
 	file.gameModeLabel.SetText( GAMETYPE_TEXT[ modeName ] )
 
@@ -389,15 +401,15 @@ function UpdateGametypeConVarsFromPlaylist( useBase = false )
 	local playlistScoreLimitName
 	local playlistTimeLimitName
 
-	if ( file.modeSettingsName == "lts" )
+	if ( file.modeSettingsGameMode == "lts" || file.modeSettingsGameMode == "lf" || file.modeSettingsGameMode == "bb" )
 	{
-		playlistScoreLimitName = "lts_roundscorelimit"
-		playlistTimeLimitName = "lts_roundtimelimit"
+		playlistScoreLimitName = file.modeSettingsGameMode + "_roundscorelimit"
+		playlistTimeLimitName = file.modeSettingsGameMode + "_roundtimelimit"
 	}
 	else
 	{
-		playlistScoreLimitName = file.modeSettingsName + "_scorelimit"
-		playlistTimeLimitName = file.modeSettingsName + "_timelimit"
+		playlistScoreLimitName = file.modeSettingsGameMode + "_scorelimit"
+		playlistTimeLimitName = file.modeSettingsGameMode + "_timelimit"
 	}
 
 	local playlistScoreLimitValue = GetCurrentPlaylistVarInt( playlistScoreLimitName, 0 )
@@ -410,7 +422,7 @@ function UpdateGametypeConVarsFromPlaylist( useBase = false )
 	}
 
 	local pmSetting = 0 // zero equals default
-	foreach ( index, value in pmSettingsMap["pm_score_limit"][file.modeSettingsName] )
+	foreach ( index, value in pmSettingsMap["pm_score_limit"][file.modeSettingsGameMode] )
 	{
 		if ( value != playlistScoreLimitValue )
 			continue
@@ -570,9 +582,9 @@ function UpdateMatchSettingsSliderValues( menu )
 function GetScoreLimitFromConVar()
 {
 	local conVarVal = GetConVarInt( "pm_score_limit" )
-	conVarVal = clamp( conVarVal, 0, pmSettingsMap["pm_score_limit"][file.modeSettingsName].len() - 1 )
+	conVarVal = clamp( conVarVal, 0, pmSettingsMap["pm_score_limit"][file.modeSettingsGameMode].len() - 1 )
 
-	return pmSettingsMap["pm_score_limit"][file.modeSettingsName][conVarVal]
+	return pmSettingsMap["pm_score_limit"][file.modeSettingsGameMode][conVarVal]
 }
 
 
@@ -652,7 +664,7 @@ function SetTitanRebuildTimeText( textElem, titanBuildTime )
 
 function SetScoreLimitText( textElem, scoreLimit )
 {
-	if ( file.modeSettingsName == "lts" )
+	if ( file.modeSettingsGameMode == "lts" || file.modeSettingsGameMode == "lf" || file.modeSettingsGameMode == "bb" )
 		textElem.SetText( "#N_ROUND_WINS", scoreLimit )
 	else
 		textElem.SetText( "#N_POINTS", scoreLimit )

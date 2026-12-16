@@ -1,18 +1,19 @@
-// pilotbots.dll - native side of Pilot Bots, loaded next to the official R1Delta tier0.dll.
+// pilotbots.dll - native side of Pilot Bots for R1Delta 5.x (Titanfall Online binaries).
 //
-// The installer adds this DLL to tier0.dll's import table, so Windows loads it before tier0's own
-// DllMain runs. Nothing here links against R1Delta: everything goes straight to the game binaries
-// (launcher.dll hosts vscript, plus server.dll and engine.dll), which never change. Port of
-// R1Delta's server/ai/bot_control.cpp, CreateDummyBot, the bot branch of PlayerMoveRunCommand
-// and the CL_CopyExistingEntity guard.
+// The installer adds this DLL to the import table of R1Delta's stub module bin_delta\nmcogame64.dll,
+// which R1Delta loads before launcher.dll. Nothing here links against R1Delta: everything goes to the
+// TFO game binaries (launcher.dll hosts vscript, server_local.dll is the listen server).
 //
-// Listen server / client only: in the dedicated server (no launcher.dll) the DLL does nothing.
+// R1Delta 5 binds its own hooks with Detours when each game module loads and refuses to start if the
+// bytes it expects at a hook target were changed. So every hook here goes on top of R1Delta's: a
+// target is hooked only once its prologue is R1Delta's jump (our DLL load notification is registered
+// after R1Delta's, so for each module R1Delta's callback has already run).
 //
-// Hook order matters where R1Delta hooks the same function:
-// - launcher CreateNewVM: ours must be the INNER hook (R1Delta's returns a fake server VM), so it
-//   is installed when engine.dll loads, before R1Delta's hook at server.dll load.
-// - server PlayerMoveRunCommand: R1Delta skips all its usercmd hooks if the prologue was changed,
-//   so ours must be the OUTER hook, installed after R1Delta's (see InstallLateHooks).
+// - launcher CScriptManager::CreateVM: after the VM is created, register our natives into it.
+// - server CPlayerMove::RunCommand: write the scripted input into bot usercmds.
+// - server CPortal_Player::ChangeTeam: put a new bot on the requested team.
+// ConVars are created by cloning an engine ConVar and registering it through ICvar (TFO inlines its
+// ConVar constructors, so there is no constructor to call).
 
 #include <windows.h>
 #include <winternl.h>
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <queue>
@@ -29,8 +31,7 @@
 #include "version.h"
 
 //=============================================================================
-// Log: pilotbots.log next to this DLL (r1delta\bin_delta). The launcher starts the game with the
-// Titanfall install as working directory, so relative paths don't point at the R1Delta folder.
+// Log: pilotbots.log next to this DLL (r1delta\bin_delta).
 //=============================================================================
 static char g_logPath[MAX_PATH];
 
@@ -61,10 +62,9 @@ static void Log(const char* fmt, ...)
 }
 
 //=============================================================================
-// Game binaries
+// Game binaries (TFO, as shipped in R1Delta 5.x bin_tfo; the launcher checks their hashes)
 //=============================================================================
 static uintptr_t g_launcher;
-static uintptr_t g_engine;
 static uintptr_t g_server;
 
 static bool Matches(uintptr_t addr, const unsigned char* sig, size_t len)
@@ -72,62 +72,44 @@ static bool Matches(uintptr_t addr, const unsigned char* sig, size_t len)
 	return memcmp(reinterpret_cast<const void*>(addr), sig, len) == 0;
 }
 
-static bool IsJmp(uintptr_t addr)
+// R1Delta's Detours hook: jmp rel32, or jmp [rip+x].
+static bool IsHooked(uintptr_t addr)
 {
-	return *reinterpret_cast<const unsigned char*>(addr) == 0xE9;
+	const unsigned char* p = reinterpret_cast<const unsigned char*>(addr);
+	return p[0] == 0xE9 || (p[0] == 0xFF && p[1] == 0x25);
 }
 
 // launcher.dll (vscript)
-static const uintptr_t kCreateNewVM = 0x1210;
-static const uintptr_t kAddSquirrelReg = 0x8E50;
-static const uintptr_t kSqGetString = 0x16880;
-static const uintptr_t kSqGetInteger = 0xE740;
-static const uintptr_t kSqGetFloat = 0xE6F0;
-static const uintptr_t kSqGetStackObj = 0xE7F0;
-static const uintptr_t kSqPushString = 0x14C30;
-static const uintptr_t kSqPushInteger = 0xEA10;
-static const uintptr_t kSqPushFloat = 0xE9B0;
-static const uintptr_t kSqNewArray = 0x14FB0;
-static const uintptr_t kSqArrayAppend = 0x152A0;
-static const uintptr_t kSqThrowError = 0x18930;
-static const uintptr_t kServerPrint = 0xB640;		// server VM print function (R1Delta replaces it)
+static const uintptr_t kCreateVM = 0x1C2A0;			// CScriptManager::CreateVM (hooked by R1Delta)
+static const uintptr_t kSqPushString = 0x2BE30;
+static const uintptr_t kSqPushInteger = 0x2BF30;
+static const uintptr_t kSqPushFloat = 0x2C000;
+static const uintptr_t kSqNewArray = 0x2C200;
+static const uintptr_t kSqArrayAppend = 0x2C400;
+static const uintptr_t kSqGetString = 0x2D170;
+static const uintptr_t kSqThrowError = 0x2E720;
+static const unsigned int kVMRegisterFunctionSlot = 35;	// CSquirrelVM::RegisterFunction (launcher 0x22900)
 
-// server.dll
+// server_local.dll
 static const uintptr_t kGpGlobals = 0xC310C0;		// CServerGameDLL::DLLInit stores pGlobals here
-static const uintptr_t kPlayerMoveRunCommand = 0x514F00;
-static const uintptr_t kChangeTeam = 0x554660;		// CPortal_Player::ChangeTeam
+static const uintptr_t kPlayerMoveRunCommand = 0x514F00;	// hooked by R1Delta
+static const uintptr_t kChangeTeam = 0x554660;		// CPortal_Player::ChangeTeam, hooked by R1Delta
 static const uintptr_t kClientFullyConnected = 0x1499E0;
-static const uintptr_t kEntityConstant = 0xD42040;	// CBaseEntity script class, for entity args
 static const uintptr_t kAINetworkManager = 0xC31898;
-static const uintptr_t kClampPlayerFrameTimeParent = 0xB5A980;
+static const uintptr_t kClampPlayerFrameTimeParent = 0xB5A980;	// sv_clampPlayerFrameTime (0xB5A940) m_pParent
 static const uintptr_t kClampFrameTimeBase = 0xC310F8;
 static const uintptr_t kClampFrameTimeOffset = 0xC31100;
 
-// engine.dll
-static const uintptr_t kCLCopyExistingEntity = 0x536F0;
-static const uintptr_t kHostError = 0x130510;
-static const uintptr_t kConVarCtor = 0x481AF0;
-
-// Original first bytes (a hook by R1Delta replaces them with a JMP, which is accepted too).
-static const unsigned char kSigCreateNewVM[] = { 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30 };
-static const unsigned char kSigAddSquirrelReg[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20 };
-static const unsigned char kSigSqPushString[] = { 0x40, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xF1 };
-static const unsigned char kSigSqPushFloat[] = { 0x48, 0x83, 0xEC, 0x38, 0x8B, 0x4A, 0x50 };
-static const unsigned char kSigRunCommand[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x70, 0x10, 0x48 };
-static const unsigned char kSigChangeTeam[] = { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57, 0x48 };
-static const unsigned char kSigClientFullyConnected[] = { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x02, 0x04 };
-static const unsigned char kSigCLCopyExistingEntity[] = { 0x40, 0x53, 0x55, 0x57, 0x41, 0x55, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x70 };
-static const unsigned char kSigHostError[] = { 0x48, 0x89, 0x4C, 0x24, 0x08, 0x48, 0x89, 0x54, 0x24, 0x10 };
-static const unsigned char kSigConVarCtor[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10 };
-static const unsigned char kSigServerPrint[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x50, 0x10, 0x4C, 0x89, 0x40, 0x18 };
-
-#define SIG_OK(base, off, sig) Matches((base) + (off), sig, sizeof(sig))
-#define SIG_OR_JMP(base, off, sig) (SIG_OK(base, off, sig) || IsJmp((base) + (off)))
+// Original bytes (the same patterns R1Delta 5.1 checks).
+static const unsigned char kSigSqPushString[] = { 0x40, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0xC7, 0x44, 0x24, 0x20, 0xFE, 0xFF, 0xFF, 0xFF };
+static const unsigned char kSigSqPushFloat[] = { 0x48, 0x83, 0xEC, 0x48, 0x48, 0xC7, 0x44, 0x24, 0x20, 0xFE, 0xFF, 0xFF, 0xFF };
+static const unsigned char kSigClientFullyConnected[] = { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x02, 0x04, 0x74, 0x06 };
 
 //=============================================================================
-// Squirrel API (launcher.dll). The R1SquirrelVM* first argument of some calls is unused.
+// Squirrel API (launcher.dll). sq_getinteger/getfloat/getstackobj are inlined in TFO, so they are
+// rebuilt here from the VM stack.
 //=============================================================================
-typedef long SQInteger;
+typedef int SQInteger;
 typedef SQInteger SQRESULT;
 typedef float SQFloat;
 typedef struct SQVM* HSQUIRRELVM;
@@ -137,90 +119,141 @@ typedef SQInteger (*SQFUNCTION)(HSQUIRRELVM);
 struct SQObject {
 	unsigned int type;
 	unsigned int pad;
-	void* value;
+	union {
+		void* pointer;
+		SQInteger nInteger;
+		SQFloat fFloat;
+	};
 };
+static_assert(sizeof(SQObject) == 0x10, "SQObject layout");
+
+constexpr unsigned int kRtMask = 0x00FFFFFF;
+constexpr unsigned int kRtInteger = 0x2;
+constexpr unsigned int kRtFloat = 0x4;
+constexpr unsigned int kRtInstance = 0x8000;
+
+// SQVM: _stack (sqvector, _vals first) at 0x30, _top at 0x50, _stackbase at 0x54.
+static const SQObject* StackGet(HSQUIRRELVM v, SQInteger idx)
+{
+	const uintptr_t vm = reinterpret_cast<uintptr_t>(v);
+	const SQObject* vals = *reinterpret_cast<SQObject* const*>(vm + 0x30);
+	const SQInteger top = *reinterpret_cast<const SQInteger*>(vm + 0x50);
+	const SQInteger base = *reinterpret_cast<const SQInteger*>(vm + 0x54);
+	const SQInteger pos = idx >= 0 ? idx + base - 1 : top + idx;
+	if (!vals || pos < 0 || pos >= top)
+		return nullptr;
+	return &vals[pos];
+}
 
 static SQRESULT (*sq_getstring)(HSQUIRRELVM, SQInteger, const char**);
-static SQRESULT (*sq_getinteger)(void*, HSQUIRRELVM, SQInteger, SQInteger*);
-static SQRESULT (*sq_getfloat)(void*, HSQUIRRELVM, SQInteger, SQFloat*);
-static SQRESULT (*sq_getstackobj)(void*, HSQUIRRELVM, SQInteger, SQObject*);
 static void (*sq_pushstring)(HSQUIRRELVM, const char*, SQInteger);
-static void (*sq_pushinteger)(void*, HSQUIRRELVM, SQInteger);
-static void (*sq_pushfloat)(void*, HSQUIRRELVM, SQFloat);
+static void (*sq_pushinteger)(HSQUIRRELVM, SQInteger);
+static void (*sq_pushfloat)(HSQUIRRELVM, SQFloat);
 static void (*sq_newarray)(HSQUIRRELVM, SQInteger);
 static SQRESULT (*sq_arrayappend)(HSQUIRRELVM, SQInteger);
 static SQRESULT (*sq_throwerror)(HSQUIRRELVM, const char*);
 
-// Same layout R1Delta uses (squirrel.h, SQFuncRegistrationInternal).
-struct SQFuncReg {
-	const char* squirrelFuncName;
-	const char* cppFuncName;
-	const char* helpText;
-	const char* szTypeMask;
-	__int64 nparamscheck;
-	const char* returnValueTypeText;
-	const char* argNamesText;
-	__int64 unk32;
-	char pad[0x20];
-	void* pfnBinding;
-	void* pFunction;
-	__int64 flags;
+// ScriptFunctionBinding_t (R1Delta public/vscript/ivscript.h), registered with SF_RAW_FUNC.
+struct ScriptVariant {
+	union {
+		HSQUIRRELVM hVM;
+		int nInt;
+		void* pointer;
+	};
+	short type;
+	short flags;
+	int pad;
 };
-static_assert(sizeof(SQFuncReg) == 0x78, "SQFuncReg layout");
+static_assert(sizeof(ScriptVariant) == 0x10, "ScriptVariant_t layout");
 
-typedef __int64 (*AddSquirrelReg_t)(void* vm, SQFuncReg* reg);
-static AddSquirrelReg_t g_addSquirrelReg;
+struct ScriptFunctionBinding {
+	const char* scriptName;			// 0x00
+	const char* function;			// 0x08
+	const char* description;		// 0x10
+	const char* typeMask;			// 0x18
+	int paramsCheck;				// 0x20
+	const char* returnTypeText;		// 0x28
+	const char* parametersText;		// 0x30
+	int returnType;					// 0x38 FIELD_VOID
+	char parameters[0x20];			// 0x40 CUtlVector<ScriptDataType_t>, empty
+	void* (*binding)(void*, void*, ScriptVariant*, int, ScriptVariant*);	// 0x60
+	void* pFunction;				// 0x68
+	unsigned int flagsBits;			// 0x70 SF_RAW_FUNC
+};
+static_assert(offsetof(ScriptFunctionBinding, paramsCheck) == 0x20, "binding layout");
+static_assert(offsetof(ScriptFunctionBinding, returnType) == 0x38, "binding layout");
+static_assert(offsetof(ScriptFunctionBinding, binding) == 0x60, "binding layout");
+static_assert(offsetof(ScriptFunctionBinding, flagsBits) == 0x70, "binding layout");
+static_assert(sizeof(ScriptFunctionBinding) == 0x78, "binding layout");
 
-static __int64 __fastcall SQFuncBindingFn(__int64(__fastcall* a1)(const char*), __int64, const char** a3, __int64, __int64 a5)
+constexpr short kFieldInteger = 5;
+constexpr unsigned int kSfRawFunc = 0x02;
+
+static void* RawFunctionThunk(void* pFunction, void*, ScriptVariant* args, int, ScriptVariant* ret)
 {
-	static const char* empty = "";
-	__int64 result = a1(*a3 ? *a3 : empty);
-	*(unsigned short*)(a5 + 8) = 32;
-	*(__int64*)a5 = result;
-	return result;
+	ret->nInt = reinterpret_cast<SQFUNCTION>(pFunction)(args[0].hVM);
+	ret->type = kFieldInteger;
+	return nullptr;
 }
 
-// Entity argument: same as R1Delta's CSquirrelVM__GetEntityFromInstance_Rebuild.
+// Script_GetNativeInstance from R1Delta 5: the instance's ScriptInstanceContext_t must be of class
+// CBaseEntity or one derived from it; the entity is behind the class's instance helper.
 static void* GetEntityArg(HSQUIRRELVM v, SQInteger index)
 {
-	SQObject obj = {};
-	if (SQ_FAILED(sq_getstackobj(nullptr, v, index, &obj)))
+	const SQObject* obj = StackGet(v, index);
+	if (!obj || (obj->type & kRtMask) != kRtInstance || !obj->pointer)
 		return nullptr;
-	if (obj.type != 0xA008000 || !obj.value)	// OT_INSTANCE
-		return nullptr;
-	const uintptr_t inst = reinterpret_cast<uintptr_t>(obj.value);
-	const uintptr_t ctx = *reinterpret_cast<uintptr_t*>(inst + 64);
+	const uintptr_t inst = reinterpret_cast<uintptr_t>(obj->pointer);
+	const uintptr_t ctx = *reinterpret_cast<uintptr_t*>(inst + 0x40);	// SQInstance::_userpointer
 	if (!ctx)
 		return nullptr;
-	const uintptr_t wanted = g_server + kEntityConstant;
-	const uintptr_t cls = *reinterpret_cast<uintptr_t*>(*reinterpret_cast<uintptr_t*>(inst + 56) + 128);
-	if (cls != wanted) {
-		if (cls < 2)
-			return nullptr;
-		uintptr_t base = *reinterpret_cast<uintptr_t*>(cls + 24);
-		while (base && base != wanted)
-			base = *reinterpret_cast<uintptr_t*>(base + 24);
-		if (!base)
-			return nullptr;
+	void* const instance = *reinterpret_cast<void**>(ctx);				// m_pInstance
+	const uintptr_t desc = *reinterpret_cast<uintptr_t*>(ctx + 8);		// m_pDesc
+	if (!instance || !desc)
+		return nullptr;
+	uintptr_t d = desc;
+	while (d) {
+		const char* name = *reinterpret_cast<const char**>(d);			// m_pszScriptName
+		if (name && strcmp(name, "CBaseEntity") == 0)
+			break;
+		d = *reinterpret_cast<uintptr_t*>(d + 0x18);						// m_pBaseDesc
 	}
-	return *reinterpret_cast<void**>(ctx);
+	if (!d)
+		return nullptr;
+	void* const helper = *reinterpret_cast<void**>(desc + 0x40);			// pHelper
+	if (!helper)
+		return instance;
+	typedef void* (__fastcall* GetProxied_t)(void*, void*);
+	return (*reinterpret_cast<GetProxied_t**>(helper))[0](helper, instance);
 }
 
 static bool GetFloatArg(HSQUIRRELVM v, SQInteger index, float& out)
 {
-	SQFloat value = 0.0f;
-	if (SQ_FAILED(sq_getfloat(nullptr, v, index, &value)))
+	const SQObject* obj = StackGet(v, index);
+	if (!obj)
 		return false;
-	out = value;
+	const unsigned int raw = obj->type & kRtMask;
+	if (raw == kRtFloat)
+		out = obj->fFloat;
+	else if (raw == kRtInteger)
+		out = static_cast<float>(obj->nInteger);
+	else
+		return false;
 	return true;
 }
 
 static bool GetIntArg(HSQUIRRELVM v, SQInteger index, int& out)
 {
-	SQInteger value = 0;
-	if (SQ_FAILED(sq_getinteger(nullptr, v, index, &value)))
+	const SQObject* obj = StackGet(v, index);
+	if (!obj)
 		return false;
-	out = static_cast<int>(value);
+	const unsigned int raw = obj->type & kRtMask;
+	if (raw == kRtInteger)
+		out = obj->nInteger;
+	else if (raw == kRtFloat)
+		out = static_cast<int>(obj->fFloat);
+	else
+		return false;
 	return true;
 }
 
@@ -228,7 +261,7 @@ static void PushFloatArray(HSQUIRRELVM v, const std::vector<float>& values)
 {
 	sq_newarray(v, 0);
 	for (float value : values) {
-		sq_pushfloat(nullptr, v, value);
+		sq_pushfloat(v, value);
 		sq_arrayappend(v, -2);
 	}
 }
@@ -818,7 +851,7 @@ static SQInteger Script_BotGetDebugInfo(HSQUIRRELVM v)
 static SQInteger Script_NavGetNodeCount(HSQUIRRELVM v)
 {
 	const CAI_Network* network = GetAINetwork();
-	sq_pushinteger(nullptr, v, network ? network->nodecount : 0);
+	sq_pushinteger(v, network ? network->nodecount : 0);
 	return 1;
 }
 
@@ -866,25 +899,25 @@ static SQInteger Script_NavFindPathPilot(HSQUIRRELVM v)
 	return 1;
 }
 
-static SQFuncReg MakeReg(const char* name, SQFUNCTION fn, const char* typeMask, int nparams, const char* ret, const char* args, const char* help)
+static ScriptFunctionBinding MakeReg(const char* name, SQFUNCTION fn, const char* typeMask, int nparams, const char* ret, const char* args, const char* help)
 {
-	SQFuncReg r;
+	ScriptFunctionBinding r;
 	memset(&r, 0, sizeof(r));
-	r.squirrelFuncName = r.cppFuncName = name;
-	r.helpText = help;
-	r.szTypeMask = typeMask;
-	r.nparamscheck = nparams;
-	r.returnValueTypeText = ret;
-	r.argNamesText = args;
-	r.unk32 = 32;
-	r.pfnBinding = reinterpret_cast<void*>(&SQFuncBindingFn);
+	r.scriptName = r.function = name;
+	r.description = help;
+	r.typeMask = typeMask;
+	r.paramsCheck = nparams;
+	r.returnTypeText = ret;
+	r.parametersText = args;
+	r.returnType = 0;	// FIELD_VOID
+	r.binding = &RawFunctionThunk;
 	r.pFunction = reinterpret_cast<void*>(fn);
-	r.flags = 2;
+	r.flagsBits = kSfRawFunc;
 	return r;
 }
 
-// AddSquirrelReg keeps the pointer, so the registrations live for the whole process.
-static SQFuncReg g_serverRegs[] = {
+// The VM keeps the binding pointers, so they live for the whole process.
+static ScriptFunctionBinding g_serverRegs[] = {
 	MakeReg("PilotBotsPing", Script_PilotBotsPing, ".", 1, "string", "", "pilotbots.dll status"),
 	MakeReg("PilotBotsLog", Script_PilotBotsLog, ".s", 2, "void", "string text", "Append a line to pilotbots.log"),
 	MakeReg("BotSetInput", Script_BotSetInput, ".Iffffi", 7, "void",
@@ -907,42 +940,66 @@ static SQFuncReg g_serverRegs[] = {
 };
 
 //=============================================================================
-// Client crash guard: CL_CopyExistingEntity
-//=============================================================================
-// The frame the entity is delta'd from (info + 0x10) keeps per entity an offset into the client's
-// packed-entity buffer at +0x3C. -1 means no stored state: the original reads buffer + 0xFFFFFFFF
-// and crashes in engine+0x1D6F60 (seen while a dead human spectates bots). Disconnect instead.
-typedef void (*CLCopyExistingEntity_t)(uintptr_t info);
-static CLCopyExistingEntity_t g_clCopyOriginal;
-
-static void Hook_CL_CopyExistingEntity(uintptr_t info)
-{
-	const int newEntity = *reinterpret_cast<int*>(info + 0x28);
-	const uintptr_t fromFrame = *reinterpret_cast<uintptr_t*>(info + 0x10);
-	if (fromFrame && newEntity >= 0 && newEntity < 2048) {
-		const int packedOffset = *reinterpret_cast<const int*>(fromFrame + 0x3C + newEntity * 4);
-		if (packedOffset < 0) {
-			Log("CL_CopyExistingEntity: entity %d has no stored state; disconnecting instead of crashing", newEntity);
-			reinterpret_cast<void(__cdecl*)(const char*, ...)>(g_engine + kHostError)(
-				"CL_CopyExistingEntity: entity %d has no stored state.\n", newEntity);
-			return;
-		}
-	}
-	g_clCopyOriginal(info);
-}
-
-//=============================================================================
 // Console variables used by the bot scripts and the private match menu
 //=============================================================================
 constexpr int FCVAR_GAMEDLL = 1 << 2;
 constexpr int FCVAR_HIDDEN = 1 << 4;
 
+// TFO ConVar (0x98 bytes): ConCommandBase part, then IConVar part.
+namespace CV {
+	constexpr size_t kSize = 0x98;
+	constexpr size_t kNext = 0x08;
+	constexpr size_t kRegistered = 0x10;
+	constexpr size_t kName = 0x18;
+	constexpr size_t kHelp = 0x20;
+	constexpr size_t kFlags = 0x28;
+	constexpr size_t kServerDLLScope = 0x30;
+	constexpr size_t kParent = 0x40;
+	constexpr size_t kDefault = 0x48;
+	constexpr size_t kString = 0x50;
+	constexpr size_t kStringLength = 0x58;
+	constexpr size_t kFloat = 0x60;
+	constexpr size_t kInt = 0x64;
+	constexpr size_t kHasMin = 0x68;
+	constexpr size_t kMin = 0x6C;
+	constexpr size_t kHasMax = 0x70;
+	constexpr size_t kMax = 0x74;
+	constexpr size_t kCallbacks = 0x78;	// CUtlVector, 0x20 bytes
+}
+
+// CCvar (vstdlib "VEngineCvar007") vtable slots.
+constexpr int kCvarRegisterConCommand = 11;
+constexpr int kCvarFindVar = 17;
+
+template <typename T> static T& At(void* base, size_t offset)
+{
+	return *reinterpret_cast<T*>(static_cast<unsigned char*>(base) + offset);
+}
+
 static void RegisterConVars()
 {
 	static bool done;
-	if (done || !g_engine || !SIG_OK(g_engine, kConVarCtor, kSigConVarCtor))
+	if (done)
 		return;
 	done = true;
+
+	HMODULE vstdlib = GetModuleHandleA("vstdlib.dll");
+	typedef void* (*CreateInterfaceFn)(const char*, int*);
+	auto createInterface = vstdlib ? reinterpret_cast<CreateInterfaceFn>(GetProcAddress(vstdlib, "CreateInterface")) : nullptr;
+	void* cvar = createInterface ? createInterface("VEngineCvar007", nullptr) : nullptr;
+	if (!cvar) {
+		Log("convars: ICvar not available");
+		return;
+	}
+	void** vt = *reinterpret_cast<void***>(cvar);
+	auto findVar = reinterpret_cast<void* (__fastcall*)(void*, const char*)>(vt[kCvarFindVar]);
+	auto registerCommand = reinterpret_cast<void (__fastcall*)(void*, void*)>(vt[kCvarRegisterConCommand]);
+
+	void* model = findVar(cvar, "developer");
+	if (!model) {
+		Log("convars: 'developer' not found, can't clone a ConVar");
+		return;
+	}
 
 	struct Def { const char* name; const char* value; int flags; const char* help; };
 	static const Def defs[] = {
@@ -951,21 +1008,45 @@ static void RegisterConVars()
 		{ "delta_bot_fill_target", "0", FCVAR_GAMEDLL, "Fill the match with script-driven bots until humans + bots reach this count (0 = off). Managed by script" },
 		{ "delta_bot_difficulty", "1", FCVAR_GAMEDLL, "Bot skill from 0 (easy) to 3 (hard). Managed by script" },
 	};
-	// ConVar objects live for the whole process (sizeof(ConVarR1) is 0x88).
-	static __declspec(align(16)) unsigned char storage[sizeof(defs) / sizeof(defs[0])][0x100];
-	typedef void (*ConVarCtor_t)(void*, const char*, const char*, int, const char*);
-	auto ctor = reinterpret_cast<ConVarCtor_t>(g_engine + kConVarCtor);
-	for (size_t i = 0; i < sizeof(defs) / sizeof(defs[0]); i++)
-		ctor(storage[i], defs[i].name, defs[i].value, defs[i].flags, defs[i].help);
-	Log("convars registered");
+	const HANDLE heap = GetProcessHeap();
+	int created = 0;
+	for (const Def& def : defs) {
+		if (findVar(cvar, def.name))
+			continue;
+		void* cv = HeapAlloc(heap, HEAP_ZERO_MEMORY, CV::kSize);
+		const size_t len = strlen(def.value) + 1;
+		char* value = static_cast<char*>(HeapAlloc(heap, 0, len));
+		if (!cv || !value)
+			break;
+		memcpy(cv, model, CV::kSize);	// both vtables
+		memcpy(value, def.value, len);
+		At<void*>(cv, CV::kNext) = nullptr;
+		At<bool>(cv, CV::kRegistered) = false;
+		At<const char*>(cv, CV::kName) = def.name;
+		At<const char*>(cv, CV::kHelp) = def.help;
+		At<int>(cv, CV::kFlags) = def.flags;
+		At<void*>(cv, CV::kServerDLLScope) = nullptr;
+		At<void*>(cv, CV::kParent) = cv;
+		At<const char*>(cv, CV::kDefault) = def.value;
+		At<char*>(cv, CV::kString) = value;
+		At<intptr_t>(cv, CV::kStringLength) = static_cast<intptr_t>(len);
+		At<float>(cv, CV::kFloat) = static_cast<float>(atof(def.value));
+		At<int>(cv, CV::kInt) = atoi(def.value);
+		At<bool>(cv, CV::kHasMin) = false;
+		At<float>(cv, CV::kMin) = 0.0f;
+		At<bool>(cv, CV::kHasMax) = false;
+		At<float>(cv, CV::kMax) = 0.0f;
+		memset(static_cast<unsigned char*>(cv) + CV::kCallbacks, 0, 0x20);
+		registerCommand(cvar, cv);
+		At<void*>(cv, CV::kServerDLLScope) = nullptr;	// same as R1Delta's accessor: visible to every scope
+		created++;
+	}
+	Log("convars: %d registered", created);
 }
 
 //=============================================================================
 // Hooks
 //=============================================================================
-typedef void* (*CreateNewVM_t)(__int64, int, unsigned int);
-static CreateNewVM_t g_createNewVMOriginal;
-
 static bool HookOne(const char* name, uintptr_t target, void* detour, void** original)
 {
 	MH_STATUS s = MH_CreateHook(reinterpret_cast<void*>(target), detour, original);
@@ -975,150 +1056,82 @@ static bool HookOne(const char* name, uintptr_t target, void* detour, void** ori
 	return s == MH_OK;
 }
 
-// Server script errors ("SCRIPT ERROR: ..." + "CALLSTACK" + frames) only reach the console and
-// R1Delta's telemetry; the game writes no console log. Copy them to pilotbots.log. Hooked on top
-// of R1Delta's replacement of the VM print function (installed late, see InstallLateHooks).
-typedef void (*ServerPrint_t)(void*, const char*, ...);
-static ServerPrint_t g_serverPrintOriginal;
-static int s_errorLinesLeft;
-static int s_errorBudget = 400;	// lines per session, in case something errors every frame
+static bool s_serverHooked;
 
-static void Hook_ServerPrint(void* vm, const char* fmt, ...)
+// RunCommand and ChangeTeam, once R1Delta has hooked them (it does when server_local.dll loads).
+static void InstallServerHooks()
 {
-	char text[2048];
-	va_list ap;
-	va_start(ap, fmt);
-	vsnprintf(text, sizeof(text), fmt ? fmt : "", ap);
-	va_end(ap);
-
-	if (strstr(text, "SCRIPT ERROR"))
-		s_errorLinesLeft = 24;
-	if (s_errorLinesLeft > 0 && s_errorBudget > 0) {
-		s_errorLinesLeft--;
-		s_errorBudget--;
-		size_t len = strlen(text);
-		while (len && (text[len - 1] == '\n' || text[len - 1] == '\r'))
-			text[--len] = '\0';
-		if (len)
-			Log("server: %s", text);
-		text[len] = '\n';	// restore for the original print
-		text[len + 1 < sizeof(text) ? len + 1 : len] = '\0';
-	}
-	g_serverPrintOriginal(vm, "%s", text);
-}
-
-// server.dll/engine.dll hooks, installed after R1Delta's own (R1Delta hooks server.dll when it
-// loads; the first script VM is created later). PlayerMoveRunCommand waits for R1Delta's JMP so
-// R1Delta's prologue check still passes; once the server VM exists R1Delta had its chance.
-static void InstallLateHooks(bool serverVM)
-{
-	static bool done;
-	if (done)
+	if (s_serverHooked)
 		return;
-	g_server = reinterpret_cast<uintptr_t>(GetModuleHandleA("server.dll"));
-	g_engine = reinterpret_cast<uintptr_t>(GetModuleHandleA("engine.dll"));
-	if (!g_server || !g_engine)
+	g_server = reinterpret_cast<uintptr_t>(GetModuleHandleA("server_local.dll"));
+	if (!g_server)
 		return;
 	const uintptr_t runCommand = g_server + kPlayerMoveRunCommand;
-	if (!IsJmp(runCommand) && !serverVM)
-		return;	// R1Delta has not hooked it yet; try again on the next VM
-	done = true;
-
-	if (!SIG_OR_JMP(g_server, kPlayerMoveRunCommand, kSigRunCommand)
-		|| !SIG_OR_JMP(g_server, kChangeTeam, kSigChangeTeam)
-		|| !SIG_OK(g_server, kClientFullyConnected, kSigClientFullyConnected)) {
-		Log("server.dll bytes do not match; bot hooks NOT installed");
+	const uintptr_t changeTeam = g_server + kChangeTeam;
+	if (!IsHooked(runCommand) || !IsHooked(changeTeam)) {
+		Log("server_local.dll: R1Delta's RunCommand/ChangeTeam hooks not found; bot hooks NOT installed");
 		return;
 	}
-	bool ok = HookOne("PlayerMoveRunCommand", runCommand, reinterpret_cast<void*>(&Hook_PlayerMoveRunCommand), reinterpret_cast<void**>(&g_runCommandOriginal));
-	ok = HookOne("ChangeTeam", g_server + kChangeTeam, reinterpret_cast<void*>(&Hook_ChangeTeam), reinterpret_cast<void**>(&g_changeTeamOriginal)) && ok;
-	if (SIG_OR_JMP(g_engine, kCLCopyExistingEntity, kSigCLCopyExistingEntity) && SIG_OK(g_engine, kHostError, kSigHostError))
-		HookOne("CL_CopyExistingEntity", g_engine + kCLCopyExistingEntity, reinterpret_cast<void*>(&Hook_CL_CopyExistingEntity), reinterpret_cast<void**>(&g_clCopyOriginal));
-	else
-		Log("engine.dll bytes do not match; CL_CopyExistingEntity guard NOT installed");
-	if (SIG_OR_JMP(g_launcher, kServerPrint, kSigServerPrint))
-		HookOne("server script print", g_launcher + kServerPrint, reinterpret_cast<void*>(&Hook_ServerPrint), reinterpret_cast<void**>(&g_serverPrintOriginal));
+	if (!Matches(g_server + kClientFullyConnected, kSigClientFullyConnected, sizeof(kSigClientFullyConnected))) {
+		Log("server_local.dll bytes do not match; bot hooks NOT installed");
+		return;
+	}
+	s_serverHooked = true;
+	bool ok = HookOne("RunCommand", runCommand, reinterpret_cast<void*>(&Hook_PlayerMoveRunCommand), reinterpret_cast<void**>(&g_runCommandOriginal));
+	ok = HookOne("ChangeTeam", changeTeam, reinterpret_cast<void*>(&Hook_ChangeTeam), reinterpret_cast<void**>(&g_changeTeamOriginal)) && ok;
 	s_lateHooksOk = ok;
 }
 
-static bool AddressInModule(uintptr_t addr, const char* module)
+static void RemoveServerHooks()
 {
-	HMODULE m = GetModuleHandleA(module);
-	if (!m)
-		return false;
-	auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(m);
-	auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(reinterpret_cast<uintptr_t>(m) + dos->e_lfanew);
-	uintptr_t base = reinterpret_cast<uintptr_t>(m);
-	return addr >= base && addr < base + nt->OptionalHeader.SizeOfImage;
+	if (!s_serverHooked)
+		return;
+	MH_RemoveHook(reinterpret_cast<void*>(g_server + kPlayerMoveRunCommand));
+	MH_RemoveHook(reinterpret_cast<void*>(g_server + kChangeTeam));
+	g_runCommandOriginal = nullptr;
+	g_changeTeamOriginal = nullptr;
+	s_serverHooked = false;
+	s_lateHooksOk = false;
+	g_server = 0;
+	Log("server_local.dll unloaded; bot hooks removed");
 }
 
-// Our menu strings live in resource/pilotbots_<language>.txt rather than in R1Delta's
-// delta_<language>.txt, which other mods ship their own copy of (an addon's copy wins and drops
-// ours). Added on every UI VM, before its menus load; adding the same file again just refreshes it.
-static void LoadLocalization()
-{
-	HMODULE localize = GetModuleHandleA("localize.dll");
-	if (!localize)
-		return;
-	typedef void* (*CreateInterfaceFn)(const char*, int*);
-	auto createInterface = reinterpret_cast<CreateInterfaceFn>(GetProcAddress(localize, "CreateInterface"));
-	void* iface = createInterface ? createInterface("Localize_001", nullptr) : nullptr;
-	if (!iface)
-		return;
-	// ILocalize::AddFile (vtable slot 8, the call R1Delta uses for delta_%language%.txt)
-	typedef bool (__fastcall* AddFile_t)(void*, const char*, const char*, bool);
-	auto addFile = (*reinterpret_cast<AddFile_t**>(iface))[8];
-	const bool ok = addFile(iface, "resource/pilotbots_%language%.txt", "GAME", false);
-	static bool logged;
-	if (!logged) {
-		logged = true;
-		Log("localization resource/pilotbots_%%language%%.txt: %s", ok ? "ok" : "NOT FOUND");
-	}
-}
+typedef void* (__fastcall* CreateVM_t)(void* manager, int language, int context, float initialTime);
+static CreateVM_t g_createVMOriginal;
 
-static void* Hook_CreateNewVM(__int64 a1, int a2, unsigned int context)
+static void* __fastcall Hook_CreateVM(void* manager, int language, int context, float initialTime)
 {
-	void* vm = g_createNewVMOriginal(a1, a2, context);
-	InstallLateHooks(context == 0);
-	if (vm && context == 2)	// 2 = UI VM
-		LoadLocalization();
+	void* vm = g_createVMOriginal(manager, language, context, initialTime);
+	RegisterConVars();
 	if (!vm || context != 0)	// 0 = server VM
 		return vm;
+	InstallServerHooks();
 
-	// R1Delta replaces the server VM with a static stand-in inside tier0.dll. If we got that one,
-	// our hook is the outer one and registering into it would corrupt R1Delta's object.
-	if (AddressInModule(reinterpret_cast<uintptr_t>(vm), "tier0.dll")) {
-		Log("CreateNewVM: got R1Delta's fake server VM %p; hook order wrong, natives NOT registered", vm);
-		return vm;
-	}
-	for (SQFuncReg& r : g_serverRegs)
-		g_addSquirrelReg(vm, &r);
-	Log("CreateNewVM: server VM %p, %d natives registered", vm, (int)(sizeof(g_serverRegs) / sizeof(g_serverRegs[0])));
+	// CSquirrelVM::RegisterFunction. The root script runs after CreateVM returns.
+	typedef void (__fastcall* RegisterFunction_t)(void*, ScriptFunctionBinding*);
+	auto registerFunction = (*reinterpret_cast<RegisterFunction_t**>(vm))[kVMRegisterFunctionSlot];
+	for (ScriptFunctionBinding& r : g_serverRegs)
+		registerFunction(vm, &r);
+	Log("CreateVM: server VM %p, %d natives registered", vm, (int)(sizeof(g_serverRegs) / sizeof(g_serverRegs[0])));
 	return vm;
 }
 
-static void InstallVMHook()
+static void InstallLauncherHooks()
 {
 	static bool done;
 	if (done)
 		return;
+	g_launcher = reinterpret_cast<uintptr_t>(GetModuleHandleA("launcher.dll"));
+	if (!g_launcher || !IsHooked(g_launcher + kCreateVM))
+		return;	// not loaded, or R1Delta has not hooked CreateVM yet: try again on the next module load
 	done = true;
 
-	g_launcher = reinterpret_cast<uintptr_t>(GetModuleHandleA("launcher.dll"));
-	if (!g_launcher) {
-		Log("launcher.dll not loaded (dedicated server?); doing nothing");
+	if (!Matches(g_launcher + kSqPushString, kSigSqPushString, sizeof(kSigSqPushString))
+		|| !Matches(g_launcher + kSqPushFloat, kSigSqPushFloat, sizeof(kSigSqPushFloat))) {
+		Log("launcher.dll bytes do not match (unknown build); doing nothing");
 		return;
 	}
-	if (!SIG_OK(g_launcher, kCreateNewVM, kSigCreateNewVM) || !SIG_OK(g_launcher, kAddSquirrelReg, kSigAddSquirrelReg)
-		|| !SIG_OK(g_launcher, kSqPushString, kSigSqPushString) || !SIG_OK(g_launcher, kSqPushFloat, kSigSqPushFloat)) {
-		Log("launcher.dll bytes do not match (already hooked or unknown build); doing nothing");
-		return;
-	}
-	g_addSquirrelReg = reinterpret_cast<AddSquirrelReg_t>(g_launcher + kAddSquirrelReg);
 	sq_getstring = reinterpret_cast<decltype(sq_getstring)>(g_launcher + kSqGetString);
-	sq_getinteger = reinterpret_cast<decltype(sq_getinteger)>(g_launcher + kSqGetInteger);
-	sq_getfloat = reinterpret_cast<decltype(sq_getfloat)>(g_launcher + kSqGetFloat);
-	sq_getstackobj = reinterpret_cast<decltype(sq_getstackobj)>(g_launcher + kSqGetStackObj);
 	sq_pushstring = reinterpret_cast<decltype(sq_pushstring)>(g_launcher + kSqPushString);
 	sq_pushinteger = reinterpret_cast<decltype(sq_pushinteger)>(g_launcher + kSqPushInteger);
 	sq_pushfloat = reinterpret_cast<decltype(sq_pushfloat)>(g_launcher + kSqPushFloat);
@@ -1131,16 +1144,12 @@ static void InstallVMHook()
 		Log("MH_Initialize failed: %d", s);
 		return;
 	}
-	HookOne("CreateNewVM", g_launcher + kCreateNewVM, reinterpret_cast<void*>(&Hook_CreateNewVM), reinterpret_cast<void**>(&g_createNewVMOriginal));
+	HookOne("CreateVM", g_launcher + kCreateVM, reinterpret_cast<void*>(&Hook_CreateVM), reinterpret_cast<void**>(&g_createVMOriginal));
 }
 
 //=============================================================================
-// Loader notifications
+// Loader notifications. Registered after R1Delta's, so for each module R1Delta's hooks are in.
 //=============================================================================
-// engine.dll load: after R1Delta's tier0 DllMain (which binary-patches launcher.dll), before
-// server.dll, where R1Delta hooks CreateNewVM on top of ours.
-// server.dll load: the engine is initialized by then, so its ConVar constructor can run (R1Delta
-// registers its own convars at the same point).
 struct LdrDllLoadedData {
 	ULONG Flags;
 	PCUNICODE_STRING FullDllName;
@@ -1160,20 +1169,21 @@ static bool NameIs(const UNICODE_STRING* name, const wchar_t* expected)
 
 static VOID CALLBACK OnDllNotification(ULONG reason, const LdrDllLoadedData* data, PVOID)
 {
-	if (reason != 1 || !data || !data->BaseDllName || !data->BaseDllName->Buffer)	// 1 = loaded
+	if (!data || !data->BaseDllName || !data->BaseDllName->Buffer)
 		return;
-	if (NameIs(data->BaseDllName, L"engine.dll")) {
-		InstallVMHook();
+	if (reason == 1) {	// loaded
+		InstallLauncherHooks();
+		if (g_createVMOriginal && NameIs(data->BaseDllName, L"server_local.dll"))
+			InstallServerHooks();
 	}
-	else if (NameIs(data->BaseDllName, L"server.dll") && g_launcher) {
-		g_engine = reinterpret_cast<uintptr_t>(GetModuleHandleA("engine.dll"));
-		RegisterConVars();
+	else if (reason == 2 && NameIs(data->BaseDllName, L"server_local.dll")) {
+		RemoveServerHooks();
 	}
 }
 
 extern "C" __declspec(dllexport) int PilotBots_Init()
 {
-	// Exported so the import entry the installer adds to tier0.dll has something to bind to.
+	// Exported so the import entry the installer adds to nmcogame64.dll has something to bind to.
 	return 1;
 }
 
