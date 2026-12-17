@@ -3,13 +3,14 @@
 ; Nenhuma DLL do jogo e substituida: o codigo nativo dos bots fica em pilotbots.dll, e o
 ; PilotBotsSetupHelper acrescenta uma entrada de importacao na r1delta.dll (a tier0.dll da 5.x e assinada e
 ; nao pode ser alterada) para o Windows carregar a pilotbots.dll junto.
-; Com Frontier Overhaul e/ou R1.5Delta AllStar instalados, acrescenta addons de compatibilidade no topo do
-; addonlist.txt (o primeiro da lista vence quando dois addons tem o mesmo arquivo); ver installer\compat.
+; Poe sempre os addons de compatibilidade com Frontier Overhaul / R1.5Delta AllStar no topo do addonlist.txt (o
+; primeiro da lista vence quando dois addons tem o mesmo arquivo), tambem sem esses addons na pasta; a
+; pilotbots.dll os liga ou desliga cada vez que o jogo abre (UpdateCompatAddons); ver installer\compat.
 ; Faz backup dos arquivos originais (por versao do R1Delta) e restaura tudo ao desinstalar.
 
 #define AppName "Pilot Bots para R1Delta"
 ; Mesma versao de native/src/version.h.
-#define AppVer "3.0.0"
+#define AppVer "3.0.1"
 ; Versao do R1Delta para a qual os scripts da mod e as compatibilidades foram feitos (os scripts sao arquivos
 ; do R1Delta com as mudancas dos bots; ver tambem installer\compat\build_compat.py --client-version).
 #define R1DeltaVer "5.1.2"
@@ -59,7 +60,7 @@ ptbr.PrePatched=A r1delta.dll desta pasta ja foi alterada para o Pilot Bots, mas
 ptbr.PrepareFail=Nao foi possivel preparar a r1delta.dll desta pasta (erro %2). Feche o jogo e o launcher e tente de novo:%n%1
 ptbr.DoneCompatAS=Compatibilidade com o R1.5Delta AllStar instalada.
 ptbr.DoneCompatBoth=Compatibilidade entre Frontier Overhaul e R1.5Delta AllStar instalada.
-ptbr.DoneCompatNote=Se voce ligar ou desligar o Frontier Overhaul ou o AllStar no menu de addons, rode este instalador de novo.
+ptbr.DoneCompatNote=A compatibilidade com Frontier Overhaul / R1.5Delta AllStar fica instalada e e ligada ou desligada sozinha cada vez que o jogo abre, conforme esses addons estejam na pasta e ligados. Pode instala-los ou liga-los depois do Pilot Bots.
 ptbr.CompatVersion=A compatibilidade com Frontier Overhaul / AllStar foi feita para o R1Delta %1 e nao foi instalada na versao %2.
 ptbr.AllStarMismatch=O R1.5Delta AllStar encontrado nao e a versao para a qual esta versao do Pilot Bots foi feita. A correcao dele nao foi instalada, e o AllStar pode dar erros de script neste R1Delta. Procure uma versao mais nova do Pilot Bots.
 ptbr.BothMismatch=O Frontier Overhaul e o R1.5Delta AllStar encontrados nao sao as versoes para as quais esta versao do Pilot Bots foi feita. A compatibilidade entre os dois nao foi instalada: deixe so um deles ligado.
@@ -78,7 +79,7 @@ en.PrePatched=The r1delta.dll in this folder was already changed for Pilot Bots,
 en.PrepareFail=Could not prepare the r1delta.dll in this folder (error %2). Close the game and the launcher and try again:%n%1
 en.DoneCompatAS=R1.5Delta AllStar compatibility installed.
 en.DoneCompatBoth=Frontier Overhaul + R1.5Delta AllStar compatibility installed.
-en.DoneCompatNote=If you turn Frontier Overhaul or AllStar on or off in the addon menu, run this installer again.
+en.DoneCompatNote=The Frontier Overhaul / R1.5Delta AllStar compatibility is installed and turns itself on or off each time the game starts, depending on whether those addons are in the folder and enabled. You can install or enable them after Pilot Bots.
 en.CompatVersion=The Frontier Overhaul / AllStar compatibility was made for R1Delta %1, so it was not installed on version %2.
 en.AllStarMismatch=The R1.5Delta AllStar found is not the version this Pilot Bots release was made for. Its fix was not installed, and AllStar may show script errors on this R1Delta. Look for a newer Pilot Bots release.
 en.BothMismatch=The Frontier Overhaul and R1.5Delta AllStar found are not the versions this Pilot Bots release was made for. The compatibility between them was not installed: keep only one of the two enabled.
@@ -98,7 +99,7 @@ ru.PrePatched=r1delta.dll в этой папке уже изменена для 
 ru.PrepareFail=Не удалось подготовить r1delta.dll в этой папке (ошибка %2). Закройте игру и лаунчер и повторите попытку:%n%1
 ru.DoneCompatAS=Совместимость с R1.5Delta AllStar установлена.
 ru.DoneCompatBoth=Совместимость Frontier Overhaul и R1.5Delta AllStar установлена.
-ru.DoneCompatNote=Если вы включите или отключите Frontier Overhaul или AllStar в меню аддонов, запустите этот установщик снова.
+ru.DoneCompatNote=Совместимость с Frontier Overhaul / R1.5Delta AllStar установлена и включается или отключается сама при каждом запуске игры, в зависимости от того, установлены и включены ли эти аддоны. Их можно установить или включить после Pilot Bots.
 ru.CompatVersion=Совместимость с Frontier Overhaul / AllStar сделана для R1Delta %1 и не была установлена на версию %2.
 ru.AllStarMismatch=Найденный R1.5Delta AllStar — не та версия, для которой сделан этот выпуск Pilot Bots. Исправление для него не установлено, и AllStar может выдавать ошибки скриптов в этой версии R1Delta. Поищите более новый выпуск Pilot Bots.
 ru.BothMismatch=Найденные Frontier Overhaul и R1.5Delta AllStar — не те версии, для которых сделан этот выпуск Pilot Bots. Совместимость между ними не установлена: оставьте включённым только один из них.
@@ -117,7 +118,7 @@ zh.PrePatched=此文件夹中的 r1delta.dll 已经为 Pilot Bots 修改过,但�
 zh.PrepareFail=无法处理此文件夹中的 r1delta.dll(错误 %2)。请关闭游戏和启动器后重试:%n%1
 zh.DoneCompatAS=已安装 R1.5Delta AllStar 兼容补丁。
 zh.DoneCompatBoth=已安装 Frontier Overhaul 与 R1.5Delta AllStar 的兼容补丁。
-zh.DoneCompatNote=如果在附加组件菜单中启用或禁用 Frontier Overhaul 或 AllStar,请再次运行此安装程序。
+zh.DoneCompatNote=Frontier Overhaul / R1.5Delta AllStar 兼容补丁已安装,每次启动游戏时会根据这些附加组件是否存在并启用而自动开启或关闭。可以在安装 Pilot Bots 之后再安装或启用它们。
 zh.CompatVersion=Frontier Overhaul / AllStar 兼容补丁是为 R1Delta %1 制作的,因此未安装到 %2 版本。
 zh.AllStarMismatch=找到的 R1.5Delta AllStar 不是此版本 Pilot Bots 所对应的版本。未安装其修复补丁,AllStar 在此 R1Delta 上可能出现脚本错误。请寻找更新的 Pilot Bots 版本。
 zh.BothMismatch=找到的 Frontier Overhaul 和 R1.5Delta AllStar 不是此版本 Pilot Bots 所对应的版本。未安装两者之间的兼容补丁:请只启用其中一个。
@@ -128,6 +129,9 @@ Source: "payload\POMotorNativoBots\*"; DestDir: "{app}\payload\bin_delta"; Flags
 Source: "payload\POScriptsIABots\*"; DestDir: "{app}\payload\scripts\vscripts"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "payload\POMenuETextos\*"; DestDir: "{app}\payload\resource"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "payload\POCompat\*"; DestDir: "{app}\compat"; Flags: recursesubdirs createallsubdirs ignoreversion
+; o que a pilotbots.dll usa para ligar ou desligar os addons de compatibilidade cada vez que o jogo abre
+Source: "payload\POCompat\compat.txt"; DestDir: "{app}\payload\bin_delta\pilotbots_compat"; Flags: ignoreversion
+Source: "payload\POCompat\*.sha1"; DestDir: "{app}\payload\bin_delta\pilotbots_compat"; Flags: ignoreversion
 Source: "ferramentas\PilotBotsSetupHelper.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
@@ -632,10 +636,11 @@ begin
   end;
 end;
 
-{ Tira as linhas dos addons de compatibilidade e poe as de Names no topo (o primeiro da lista vence). }
+{ Tira as linhas dos addons de compatibilidade e poe as de Names ("nome|0" ou "nome|1") no topo (o primeiro da
+  lista vence). Um addon que nao esta na lista o R1Delta liga: os de compatibilidade entram sempre, mesmo com "0". }
 procedure UpdateAddonList(const ListFile: String; List: TStringList; Names: TStringList);
 var
-  I, J, Top: Integer;
+  I, J, Top, P: Integer;
 begin
   for I := List.Count - 1 downto 0 do
     if (CompareText(FirstQuoted(List[I]), CompatAS) = 0) or (CompareText(FirstQuoted(List[I]), CompatBoth) = 0) then
@@ -655,16 +660,30 @@ begin
       Top := I;
   if Top < 0 then Exit;
   for J := Names.Count - 1 downto 0 do
-    List.Insert(Top + 1, #9 + '"' + Names[J] + '"' + #9#9 + '"1"');
+  begin
+    P := Pos('|', Names[J]);
+    List.Insert(Top + 1, #9 + '"' + Copy(Names[J], 1, P - 1) + '"' + #9#9 + '"' + Copy(Names[J], P + 1, MaxInt) + '"');
+  end;
   List.SaveToFile(ListFile);
 end;
 
+function OnOff(B: Boolean): String;
+begin
+  if B then
+    Result := '1'
+  else
+    Result := '0';
+end;
+
+{ Os addons de compatibilidade vao sempre para a pasta de addons, tambem sem Frontier Overhaul / AllStar (ha quem
+  os instale depois do Pilot Bots). Aqui ficam ligados so se o addon de origem ja esta la, ligado e na versao
+  usada nas mesclagens; a pilotbots.dll refaz essa conta cada vez que o jogo abre (UpdateCompatAddons). }
 procedure InstallAddons(const Client: String);
 var
   Root, Addons, ListFile, FO, AllStar, Want, Ver: String;
   List, Names, Copies, Rec: TStringList;
   I: Integer;
-  ASOk: Boolean;
+  HaveAS, HaveBoth, ASOn, BothOn, ASUsed, FOUsed: Boolean;
 begin
   if not GameAddonsRoot(Root) then
   begin
@@ -680,54 +699,72 @@ begin
   try
     if FileExists(ListFile) then
       List.LoadFromFile(ListFile);
-    { os de uma instalacao anterior: refeitos abaixo se ainda servirem }
+    { os de uma instalacao anterior: refeitos abaixo }
     DelTree(Addons + CompatAS, True, True, True);
     DelTree(Addons + CompatBoth, True, True, True);
 
     AllStar := FindAddon(Addons, CompatValue('allstar_title'));
     FO := FindAddon(Addons, CompatValue('fo_title'));
-    if (AllStar <> '') and AddonEnabled(List, AllStar) then
+    ASUsed := (AllStar <> '') and AddonEnabled(List, AllStar);
+    FOUsed := (FO <> '') and AddonEnabled(List, FO);
+    Want := CompatValue('client_version');
+    if Want = '' then
+      Want := '{#R1DeltaVer}';
+    Ver := ClientVersion(Client);
+    HaveAS := False;
+    HaveBoth := False;
+    if Ver <> Want then
     begin
-      Want := CompatValue('client_version');
-      if Want = '' then
-        Want := '{#R1DeltaVer}';
-      Ver := ClientVersion(Client);
-      ASOk := False;
-      if Ver <> Want then
-        AddSummary(FmtMessage(CustomMessage('CompatVersion'), [Want, Ver]))
-      else if not AllStarMatches(Addons + AllStar + '\') then
-        AddSummary(CustomMessage('AllStarMismatch'))
+      if ASUsed or FOUsed then
+        AddSummary(FmtMessage(CustomMessage('CompatVersion'), [Want, Ver]));
+    end
+    else
+    begin
+      { Arquivos que o AllStar copiou do R1Delta sem mudar: a versao deste cliente vence a copia velha. }
+      HaveAS := CopyTree(ExpandConstant('{app}\compat\') + CompatAS, Addons + CompatAS);
+      Copies.LoadFromFile(ExpandConstant('{app}\compat\client_copy.txt'));
+      for I := 0 to Copies.Count - 1 do
+        if HaveAS and (Trim(Copies[I]) <> '') and FileExists(AddBackslash(Client) + 'r1delta\' + Copies[I]) then
+          HaveAS := CopyOver(AddBackslash(Client) + 'r1delta\' + Copies[I], Addons + CompatAS + '\' + Copies[I]);
+      if not HaveAS then
+        DelTree(Addons + CompatAS, True, True, True);
+      HaveBoth := HaveAS and CopyTree(ExpandConstant('{app}\compat\') + CompatBoth, Addons + CompatBoth);
+      if not HaveBoth then
+        DelTree(Addons + CompatBoth, True, True, True);
+    end;
+
+    ASOn := False;
+    BothOn := False;
+    if HaveAS and ASUsed then
+    begin
+      ASOn := AllStarMatches(Addons + AllStar + '\');
+      if ASOn then
+        AddSummary(CustomMessage('DoneCompatAS'))
       else
-      begin
-        { Arquivos que o AllStar copiou do R1Delta sem mudar: a versao deste cliente vence a copia velha. }
-        ASOk := CopyTree(ExpandConstant('{app}\compat\') + CompatAS, Addons + CompatAS);
-        Copies.LoadFromFile(ExpandConstant('{app}\compat\client_copy.txt'));
-        for I := 0 to Copies.Count - 1 do
-          if ASOk and (Trim(Copies[I]) <> '') and FileExists(AddBackslash(Client) + 'r1delta\' + Copies[I]) then
-            ASOk := CopyOver(AddBackslash(Client) + 'r1delta\' + Copies[I], Addons + CompatAS + '\' + Copies[I]);
-        if ASOk then
-        begin
-          Names.Add(CompatAS);
-          AddSummary(CustomMessage('DoneCompatAS'));
-        end;
-      end;
-      if ASOk and (FO <> '') and AddonEnabled(List, FO) then
-      begin
-        if not FOMatches(Addons + FO + '\', Addons + AllStar + '\') then
-          AddSummary(CustomMessage('BothMismatch'))
-        else if CopyTree(ExpandConstant('{app}\compat\') + CompatBoth, Addons + CompatBoth) then
-        begin
-          Names.Insert(0, CompatBoth);
-          AddSummary(CustomMessage('DoneCompatBoth'));
-        end;
-      end;
-      if Names.Count > 0 then
-        AddSummary(CustomMessage('DoneCompatNote'));
+        AddSummary(CustomMessage('AllStarMismatch'));
+    end;
+    if HaveBoth and ASOn and FOUsed then
+    begin
+      BothOn := FOMatches(Addons + FO + '\', Addons + AllStar + '\');
+      if BothOn then
+        AddSummary(CustomMessage('DoneCompatBoth'))
+      else
+        AddSummary(CustomMessage('BothMismatch'));
+    end;
+    if HaveBoth then
+      Names.Add(CompatBoth + '|' + OnOff(BothOn));
+    if HaveAS then
+    begin
+      Names.Add(CompatAS + '|' + OnOff(ASOn));
+      AddSummary(CustomMessage('DoneCompatNote'));
     end;
     UpdateAddonList(ListFile, List, Names);
 
     Rec.Add(Root);
-    Rec.AddStrings(Names);
+    if HaveAS then
+      Rec.Add(CompatAS);
+    if HaveBoth then
+      Rec.Add(CompatBoth);
     Rec.SaveToFile(ExpandConstant('{app}\addons5.txt'));
   finally
     List.Free;

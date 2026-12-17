@@ -162,6 +162,20 @@ if ( !( "PilotBots_SubclassGuard" in getroottable() ) )
 	PilotBots_Log( "subclass kill stats guard installed" )
 }
 
+// R1Delta 5.x's FindSpawnPoint (mp/spawn.nut) ends with SurvivalRing_FilterSpawnpoints, which comes from
+// mp/_survival_ring.nut, included by R1Delta's own mp/_mapspawn_mp.nut. Older Frontier Overhaul builds ship
+// their own _mapspawn_mp.nut without that include: every respawn then throws "the index
+// 'SurvivalRing_FilterSpawnpoints' does not exist" and neither bots nor players come back after dying.
+// Outside Survival there is no ring and the real function returns the spawn points as they are, so do the same.
+if ( !( "SurvivalRing_FilterSpawnpoints" in getroottable() ) )
+{
+	::SurvivalRing_FilterSpawnpoints <- function( spawnpoints )
+	{
+		return spawnpoints
+	}
+	PilotBots_Log( "survival ring spawn filter missing (old mp/_mapspawn_mp.nut, probably an older Frontier Overhaul): pass-through installed" )
+}
+
 try
 {
 	PilotBots_RemoveOlderBotScripts()

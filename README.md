@@ -47,10 +47,19 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
   `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), based on R1Delta 5.1.2. If a new R1Delta
   version changes those same files, its changes are overwritten until the mod is updated. The installer warns
   when installing into a version other than 5.1.2, and leaves the Frontier Overhaul / AllStar compatibility out.
-- The compatibility addons stay enabled when Frontier Overhaul or AllStar is turned off in the addon menu: run the
-  installer again after changing which addons are on.
 
 ## Changelog
+
+### 3.0.1
+
+- **Bots and players respawn again with older Frontier Overhaul builds:** those builds replace R1Delta 5.1.2's
+  `mp/_mapspawn_mp.nut` with a copy that does not load the Survival ring script, so every respawn failed with
+  "the index 'SurvivalRing_FilterSpawnpoints' does not exist". Pilot Bots now fills in that function outside Survival.
+- **Compatibility addons installed in any order:** the installer always puts the Frontier Overhaul / AllStar
+  compatibility addons in `r1\addons`, also when FO or AllStar are not installed yet. Each time the game starts,
+  Pilot Bots turns them on or off in `r1\addonlist.txt` depending on which of those addons are there, enabled and in
+  the supported version. Installing FO or AllStar after Pilot Bots, or turning them on or off in the addon menu, no
+  longer needs the installer to be run again.
 
 ### 3.0.0
 
@@ -317,13 +326,21 @@ para o Windows carregar a `pilotbots.dll` junto. Cada hook confere os bytes ante
 AllStar são anteriores ao R1Delta 5.1.2, e os dois substituem 25 dos mesmos arquivos, então nenhum dos dois roda como foi
 lançado ao lado do outro. Quando eles estão instalados, o instalador acrescenta `PilotBots.Compat_AllStar` (as mudanças
 do AllStar levadas para o R1Delta 5.1.2) e `PilotBots.Compat_FO_AllStar` (os arquivos que os dois substituem, mesclados)
-no topo do `r1\addonlist.txt`, onde têm prioridade. Eles só entram para as versões exatas do FO e do AllStar de que
-foram feitos (conferidas por SHA-1); com outras versões o instalador avisa e instala só o Pilot Bots.
+no topo do `r1\addonlist.txt`, onde têm prioridade. Eles são instalados sempre, mesmo sem o FO ou o AllStar na
+pasta, e a cada vez que o jogo abre o Pilot Bots os liga ou desliga: só ficam ligados para as versões exatas do FO e do
+AllStar de que foram feitos (conferidas por SHA-1) e quando esses addons estão ligados. Pode instalar o FO e o AllStar
+antes ou depois do Pilot Bots.
 
 **Limitações:** só funciona ao hospedar pelo cliente (sem efeito no `R1Delta_DS.exe`). Alguns arquivos oficiais
-ainda são substituídos (feitos sobre o R1Delta 5.1.2); o resto entra por scripts autorun, sem alterar o jogo. Os addons
-de compatibilidade continuam ligados se o Frontier Overhaul ou o AllStar for desligado no menu de addons: rode o
-instalador de novo depois de mudar quais addons estão ligados.
+ainda são substituídos (feitos sobre o R1Delta 5.1.2); o resto entra por scripts autorun, sem alterar o jogo.
+
+**Novidades da 3.0.1:**
+- **Bots e jogadores voltam a reaparecer com versões antigas do Frontier Overhaul:** elas trocam o
+  `mp/_mapspawn_mp.nut` do R1Delta 5.1.2 por uma cópia que não carrega o script do anel do Survival, e todo
+  renascimento falhava com "the index 'SurvivalRing_FilterSpawnpoints' does not exist".
+- **Compatibilidade instalada em qualquer ordem:** os addons de compatibilidade com Frontier Overhaul / AllStar são
+  instalados sempre e ligados ou desligados sozinhos cada vez que o jogo abre. Instalar o FO ou o AllStar depois do
+  Pilot Bots, ou ligá-los e desligá-los no menu de addons, não exige mais rodar o instalador de novo.
 
 **Novidades da 3.0.0:** requer o **R1Delta 5.1.2**; as versões antigas do R1Delta (2.14.x) não são mais suportadas.
 - **Suporte ao R1Delta 5:** o R1Delta 5 usa as versões do Titanfall Online do launcher e do engine, então o código

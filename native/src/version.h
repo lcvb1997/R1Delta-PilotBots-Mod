@@ -2,8 +2,8 @@
 // Keep in step with AppVer in installer/PilotBots.iss.
 #pragma once
 
-#define PILOTBOTS_VERSION		"3.0.0"
-#define PILOTBOTS_VERSION_NUM	3,0,0,0
+#define PILOTBOTS_VERSION		"3.0.1"
+#define PILOTBOTS_VERSION_NUM	3,0,1,0
 
 #define PILOTBOTS_COMPANY		"lcvb1997"
 #define PILOTBOTS_PRODUCT		"Pilot Bots for R1Delta"
