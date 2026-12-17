@@ -1,0 +1,8 @@
+"AddonInfo"
+{
+	"addontitle"			"Pilot Bots - AllStar fix"
+	"addonDescription"	"R1.5Delta AllStar's copies of R1Delta files, brought up to this R1Delta version. Added by the Pilot Bots installer; keep it above AllStar in the addon list."
+	"addonversion"		"1.0.0"
+	"addonauthor"		"Pilot Bots"
+	"addonContent_Script"	"1"
+}

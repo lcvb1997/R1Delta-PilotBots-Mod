@@ -7,12 +7,15 @@ The bots run, jump, wallrun, call in and pilot titans and fight using real playe
 
 ## Installation
 
+Requires **R1Delta 5.1.2**.
+
 1. Download `PilotBots_R1Delta_Setup_<version>.exe` from [Releases](../../releases).
 2. Close the game and the R1Delta launcher.
-3. Run the installer and tick the client versions (`app-*` folders) that should get the mod.
+3. Run the installer. It finds R1Delta in `%LOCALAPPDATA%\R1Delta\current` (or use "Add folder..." to point to another client).
 4. Host a private match: bot count and lethality are in the match settings menu.
 
-When the launcher updates R1Delta to a new version, run the installer again so the new folder gets the mod.
+When the launcher updates R1Delta, run the installer again: the update replaces the client folder and removes the mod.
+Also run it again after turning Frontier Overhaul or R1.5Delta AllStar on or off in the addon menu.
 To remove it, use Windows "Apps" (**Pilot Bots para R1Delta**). Everything the installer changed is restored.
 
 The installer is available in English, Portuguese, Russian and Chinese.
@@ -21,12 +24,18 @@ The installer is available in English, Portuguese, Russian and Chinese.
 
 - **`pilotbots.dll`**: the bots' native code (usercmd input for bots, pathfinding over the map's AI node graph,
   bot creation, the `pm_bot_count`/`pm_bot_lethality` convars). It hooks the game binaries directly
-  (`launcher.dll`, `server.dll`, `engine.dll`), which don't change between R1Delta versions.
-- **The official `tier0.dll` is not replaced.** The installer backs it up and `PilotBotsSetupHelper.exe` only adds one import
-  entry (`pilotbots.dll!PilotBots_Init`) so Windows loads `pilotbots.dll` along with it. Every R1Delta update
-  keeps all of its own fixes.
+  (`launcher.dll`, `server_local.dll`, `engine.dll`; R1Delta 5 uses the Titanfall Online builds of the launcher and
+  engine).
+- **No game DLL is replaced.** The installer backs up `r1delta\bin_delta\r1delta.dll` and `PilotBotsSetupHelper.exe` only
+  adds one import entry (`pilotbots.dll!PilotBots_Init`) so Windows loads `pilotbots.dll` along with it.
 - **Scripts**: the bot brain (`mp/_pilotbots_ai.nut`, `mp/_pilotbots_botmanager.nut`), loaded by R1Delta autorun scripts
   (`autorun/sv_pilotbots*.nut`) that hook into the match without editing the game's own scripts.
+- **Frontier Overhaul and R1.5Delta AllStar**: both addons replace whole game script files. AllStar's copies predate
+  R1Delta 5.1.2, and the two addons replace 25 of the same files, so neither runs as released next to the other. When
+  they are installed, the installer adds `PilotBots.Compat_AllStar` (AllStar's changes carried over to R1Delta 5.1.2)
+  and `PilotBots.Compat_FO_AllStar` (the files both replace, merged) at the top of `r1\addonlist.txt`, where they take
+  priority. They are only added for the exact FO and AllStar files they were built from (checked by SHA-1); with
+  other versions the installer says so and installs Pilot Bots alone.
 
 Before installing each hook the DLL checks the target bytes. If anything doesn't match it leaves that part alone
 and logs the reason to `r1delta\bin_delta\pilotbots.log`.
@@ -35,11 +44,41 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
 
 - Works when hosting from the game client (listen server). It has no effect on the dedicated server (`R1Delta_DS.exe`).
 - A few official files are still replaced (`_death_package.nut`, `_simulation.nut`, `mp_switchback.nut`,
-  `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), based on R1Delta 2.14.x. If a new R1Delta
+  `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), based on R1Delta 5.1.2. If a new R1Delta
   version changes those same files, its changes are overwritten until the mod is updated. The installer warns
-  when installing into a version other than 2.14.x.
+  when installing into a version other than 5.1.2, and leaves the Frontier Overhaul / AllStar compatibility out.
+- The compatibility addons stay enabled when Frontier Overhaul or AllStar is turned off in the addon menu: run the
+  installer again after changing which addons are on.
 
 ## Changelog
+
+### 3.0.0
+
+**Requires R1Delta 5.1.2.** Older R1Delta versions (2.14.x) are no longer supported.
+
+- **R1Delta 5 support:** R1Delta 5 runs the Titanfall Online builds of the launcher and engine, so the bots' native
+  code was moved to the new addresses. The bot convars are now created through R1Delta's own ConVar class, since
+  that engine build has no separate ConVar constructor.
+- **No game DLL is replaced:** R1Delta 5's `tier0.dll` is digitally signed, so the installer now adds Pilot Bots to
+  `r1delta.dll`, keeping a backup of every file it changes.
+- **R1Delta 5.1.2 modes kept:** the private match modes added in R1Delta 5.1.2 stay in the mode list, with the bot
+  options added on top.
+- **Deadlier bots:** aim on the four standard lethality levels is about 15% sharper, as requested by the community.
+  Captains are unchanged.
+- **Latest Frontier Overhaul:** bots use its new weapons and gear (Flatline, Volt, PDW, SM12, Valkyrie, Bocek bow,
+  Twin-B, Wingman Elite, Throwing Knife, Smoke Grenade, Deployable Cover, Hologram, AG-8 Thunderbolt). FO renamed
+  the Throwing Knife, Deployable Cover, Hologram and Thunderbolt, and bots know how to use them again. Older FO
+  versions keep working.
+- **R1.5Delta AllStar on R1Delta 5.1.2:** the released AllStar crashes the menu on R1Delta 5.1.2 ("invalid constant
+  eRankedContributionType.BombPlanted"), with or without bots. The installer adds a fix that carries AllStar's changes
+  over to R1Delta 5.1.2. Bots pick AllStar's titans (Ion, Legion, Scorch, Tone, Northstar, Ronin), and the bot
+  options and AllStar's Titan Brawl Auto mode both stay in the private match menu.
+- **Frontier Overhaul + AllStar together:** the two replace 25 of the same game files and could not run at the same
+  time. The installer now adds a compatibility addon that merges them, so Pilot Bots, Frontier Overhaul and AllStar
+  all run together. Where both changed the same balance value, Frontier Overhaul's is kept.
+- **Installer:** finds R1Delta 5 in `%LOCALAPPDATA%\R1Delta\current` and the addons folder from R1Delta's game path.
+  Backups are kept per R1Delta version: uninstalling restores the original files, and never puts an old file over an
+  updated R1Delta.
 
 ### 2.1.7
 
@@ -48,6 +87,14 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
   `pbinject.exe`). The installer and both binaries now carry file details (publisher, product, description,
   version), and the installer uses standard compression. Nothing in the mod's behavior changed. The old
   `pbinject.exe` is removed on update.
+
+#### Hotfixes
+
+- **Pilot bot settings cut off at lower resolutions:** the PILOT BOTS column in the match settings is narrower now
+  and sits closer to the Minions section, so it fits on screen at 16:10 and 4:3.
+- **Multi-Target Missiles locking onto pilots:** bot titans no longer lock their Multi-Target Missiles or Slaved
+  Warheads onto pilots on foot. Both only lock onto titans, and onto grunts and spectres only where the weapon itself
+  allows it.
 
 ### 2.1.6
 
@@ -225,13 +272,15 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
 | Folder | Contents |
 |---|---|
 | `native/src/pilotbots.cpp` | `pilotbots.dll` |
-| `native/tools/setup_helper.cpp` | `PilotBotsSetupHelper.exe`, the installer's tool that adds the import entry to `tier0.dll` |
+| `native/tools/setup_helper.cpp` | `PilotBotsSetupHelper.exe`, the installer's tool that adds the import entry to `r1delta.dll` |
 | `native/src/version.h` | version and file details for both binaries (`*.rc` version resources) |
 | `native/thirdparty/minhook` | [MinHook](https://github.com/TsudaKageyu/minhook) (own copy, separate from R1Delta's) |
 | `installer/PilotBots.iss` | installer (Inno Setup 6) |
 | `installer/payload/POScriptsIABots` | scripts → `r1delta\scripts\vscripts` |
 | `installer/payload/POMenuETextos` | menus and localization → `r1delta\resource` |
 | `installer/payload/POMotorNativoBots` | `pilotbots.dll` → `r1delta\bin_delta` (produced by the build) |
+| `installer/payload/POCompat` | Frontier Overhaul / AllStar compatibility addons and the fingerprints the installer checks → `r1\addons` |
+| `installer/compat` | `build_compat.py` and the merge tools that make `POCompat`; rerun them when FO or AllStar update |
 
 ## Building
 
@@ -251,18 +300,55 @@ The version lives in `installer/PilotBots.iss` (`AppVer`) and `native/src/versio
 Bots pilotos controlados por script para partidas privadas no [R1Delta](https://github.com/r1delta/r1delta) (Titanfall 1).
 Os bots correm, pulam, fazem wallrun, chamam e pilotam titãs e lutam usando a física real de jogador.
 
-**Instalação:** baixe `PilotBots_R1Delta_Setup_<versão>.exe` em [Releases](../../releases), feche o jogo e o launcher,
-rode o instalador e marque as versões do cliente (pastas `app-*`) que devem receber a mod. A quantidade e a
-letalidade dos bots ficam no menu de configurações da partida privada. Quando o launcher atualizar o R1Delta,
-rode o instalador de novo. Para remover, use "Aplicativos" do Windows; tudo volta ao original.
+**Instalação:** requer o **R1Delta 5.1.2**. Baixe `PilotBots_R1Delta_Setup_<versão>.exe` em [Releases](../../releases),
+feche o jogo e o launcher e rode o instalador. Ele encontra o R1Delta em `%LOCALAPPDATA%\R1Delta\current` (ou use
+"Adicionar pasta..." para indicar outro cliente). A quantidade e a letalidade dos bots ficam no menu de configurações
+da partida privada. Quando o launcher atualizar o R1Delta, rode o instalador de novo: a atualização troca a pasta do
+cliente e tira a mod. Rode de novo também depois de ligar ou desligar o Frontier Overhaul ou o R1.5Delta AllStar no
+menu de addons. Para remover, use "Aplicativos" do Windows; tudo volta ao original.
 
-**Como funciona:** o código nativo dos bots fica na `pilotbots.dll`, que se liga direto aos binários do jogo.
-A `tier0.dll` oficial é mantida: o instalador faz backup dela e o `PilotBotsSetupHelper.exe` só acrescenta uma entrada de
-importação para o Windows carregar a `pilotbots.dll` junto, então cada atualização do R1Delta mantém as próprias
-correções. Cada hook confere os bytes antes de ser instalado; problemas ficam em `r1delta\bin_delta\pilotbots.log`.
+**Como funciona:** o código nativo dos bots fica na `pilotbots.dll`, que se liga direto aos binários do jogo (no
+R1Delta 5, as versões do Titanfall Online do launcher e do engine). Nenhuma DLL do jogo é substituída: o instalador
+faz backup da `r1delta\bin_delta\r1delta.dll` e o `PilotBotsSetupHelper.exe` só acrescenta uma entrada de importação
+para o Windows carregar a `pilotbots.dll` junto. Cada hook confere os bytes antes de ser instalado; problemas ficam em
+`r1delta\bin_delta\pilotbots.log`.
+
+**Frontier Overhaul e R1.5Delta AllStar:** os dois addons substituem arquivos inteiros de script do jogo. As cópias do
+AllStar são anteriores ao R1Delta 5.1.2, e os dois substituem 25 dos mesmos arquivos, então nenhum dos dois roda como foi
+lançado ao lado do outro. Quando eles estão instalados, o instalador acrescenta `PilotBots.Compat_AllStar` (as mudanças
+do AllStar levadas para o R1Delta 5.1.2) e `PilotBots.Compat_FO_AllStar` (os arquivos que os dois substituem, mesclados)
+no topo do `r1\addonlist.txt`, onde têm prioridade. Eles só entram para as versões exatas do FO e do AllStar de que
+foram feitos (conferidas por SHA-1); com outras versões o instalador avisa e instala só o Pilot Bots.
 
 **Limitações:** só funciona ao hospedar pelo cliente (sem efeito no `R1Delta_DS.exe`). Alguns arquivos oficiais
-ainda são substituídos (feitos sobre o R1Delta 2.14.x); o resto entra por scripts autorun, sem alterar o jogo.
+ainda são substituídos (feitos sobre o R1Delta 5.1.2); o resto entra por scripts autorun, sem alterar o jogo. Os addons
+de compatibilidade continuam ligados se o Frontier Overhaul ou o AllStar for desligado no menu de addons: rode o
+instalador de novo depois de mudar quais addons estão ligados.
+
+**Novidades da 3.0.0:** requer o **R1Delta 5.1.2**; as versões antigas do R1Delta (2.14.x) não são mais suportadas.
+- **Suporte ao R1Delta 5:** o R1Delta 5 usa as versões do Titanfall Online do launcher e do engine, então o código
+  nativo dos bots foi levado para os endereços novos. As convars dos bots agora são criadas pela classe de ConVar do
+  próprio R1Delta, já que esse engine não tem um construtor de ConVar separado.
+- **Nenhuma DLL do jogo é substituída:** a `tier0.dll` do R1Delta 5 é assinada digitalmente, então o instalador agora
+  acrescenta o Pilot Bots à `r1delta.dll`, com backup de todo arquivo que altera.
+- **Modos do R1Delta 5.1.2 mantidos:** os modos de partida privada novos do R1Delta 5.1.2 continuam na lista, com as
+  opções dos bots por cima.
+- **Bots mais letais:** a pontaria dos quatro níveis comuns de letalidade ficou cerca de 15% mais precisa, a pedido da
+  comunidade. Os capitães não mudaram.
+- **Frontier Overhaul atualizado:** os bots usam as armas e equipamentos novos (Flatline, Volt, PDW, SM12, Valkyrie, arco
+  Bocek, Twin-B, Wingman Elite, faca de arremesso, granada de fumaça, cobertura, holograma, AG-8 Thunderbolt). O FO
+  renomeou a faca, a cobertura, o holograma e a Thunderbolt, e os bots voltaram a saber usá-los. Versões antigas do FO
+  continuam funcionando.
+- **R1.5Delta AllStar no R1Delta 5.1.2:** o AllStar lançado trava o menu no R1Delta 5.1.2 ("invalid constant
+  eRankedContributionType.BombPlanted"), com ou sem bots. O instalador acrescenta uma correção que leva as mudanças do
+  AllStar para o R1Delta 5.1.2. Os bots usam os titãs do AllStar (Ion, Legion, Scorch, Tone, Northstar, Ronin), e as
+  opções dos bots e o modo Titan Brawl Auto do AllStar ficam os dois no menu da partida privada.
+- **Frontier Overhaul + AllStar juntos:** os dois substituem 25 dos mesmos arquivos do jogo e não rodavam ao mesmo tempo.
+  O instalador agora acrescenta um addon de compatibilidade que os mescla, então Pilot Bots, Frontier Overhaul e AllStar
+  rodam todos juntos. Onde os dois mudaram o mesmo valor de balanceamento, vale o do Frontier Overhaul.
+- **Instalador:** encontra o R1Delta 5 em `%LOCALAPPDATA%\R1Delta\current` e a pasta de addons pelo caminho do jogo do
+  R1Delta. Os backups ficam separados por versão do R1Delta: a desinstalação restaura os originais e nunca põe um
+  arquivo antigo por cima de um R1Delta atualizado.
 
 **Novidades da 2.1.7:**
 - **Instalador marcado pelo Windows Defender** (`Program:Win32/Contebrew.A!ml`, um falso positivo da verificação por

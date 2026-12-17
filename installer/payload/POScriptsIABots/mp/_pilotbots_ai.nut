@@ -593,11 +593,12 @@ const BOT_TACTICAL_RETRY_MIN	= 4.0	// pressing an uncharged ability does nothing
 const BOT_TACTICAL_RETRY_MAX	= 8.0
 
 // Frontier Overhaul gear (an addon, absent from the base game). Everything below is keyed on these
-// weapon classes, so none of it does anything unless a bot actually carries one.
-const BOT_FO_KNIFE				= "mp_weapon_mega5"	// Throwing Knife (ordnance): one-shot on anything human-sized
-const BOT_FO_COVER				= "mp_weapon_mega6"	// Deployable Cover (tactical): a bullet-proof dome around where it sticks
-const BOT_FO_HOLOGRAM			= "mp_weapon_mega7"	// Hologram (tactical): a fake pilot runs off the way we face, we cloak
-const BOT_FO_MINIGUN			= "mp_weapon_mega3"	// AG-8 Thunderbolt (titan): spins up, overheats when the clip runs dry
+// weapon classes, so none of it does anything unless a bot actually carries one. Older versions of
+// the addon named them mp_weapon_megaN: BotWeaponClass maps those to these names.
+const BOT_FO_KNIFE				= "mp_weapon_throwing_knife"	// Throwing Knife (ordnance): one-shot on anything human-sized
+const BOT_FO_COVER				= "mp_ability_deployable_cover"	// Deployable Cover (tactical): a bullet-proof dome around where it sticks
+const BOT_FO_HOLOGRAM			= "mp_ability_hologram"			// Hologram (tactical): a fake pilot runs off the way we face, we cloak
+const BOT_FO_MINIGUN			= "mp_titanweapon_minigun"		// AG-8 Thunderbolt (titan): spins up, overheats when the clip runs dry
 const BOT_KNIFE_MAX_DIST		= 600.0	// the knife flies straight, but only this far is a sure hit
 const BOT_COVER_ARM_TIME		= 1.0	// the dome comes up this long after the cover sticks (PROXIMITY_MINE_ARMING_DELAY)...
 const BOT_COVER_FIND_TIME		= 3.0	// ...no dome of ours this long after the throw: it didn't go out
@@ -1023,11 +1024,13 @@ function main()
 	// pilot/titan aim keys: reaction (s), aim error (deg), turn speed (deg per think), burst (s), burst pause (s),
 	// leadMin (floor on the per-life lead roll, 0.3..1.2), triggerAngleMax (cap on the per-life trigger roll, 4..14).
 	// brain.skill points at one of the two sub-tables, picked every tick (see BotThinkTick).
+	// Players asked for deadlier bots: the aim keys of levels 0-3 are about 15% sharper than before
+	// (reaction, aimError and pause x0.85; turnSpeed and burst x1.15). Captains are unchanged.
 	file.skill <- [
 		{
 			level = 0
 			pilot = {
-				reaction = 0.9, aimError = 9.0, turnSpeed = 25.0, burst = 0.4, pause = 0.6, leadMin = 0.0, triggerAngleMax = 14.0
+				reaction = 0.75, aimError = 7.5, turnSpeed = 29.0, burst = 0.45, pause = 0.5, leadMin = 0.0, triggerAngleMax = 14.0
 				hopIntervalScale = 1.8		// longer gaps between combat hops
 				doubleJumpChance = 20		// percent, see BOT_COMBAT_DOUBLE_JUMP_CHANCE
 				wallrunScale = 0.4			// "long" wallrun chance only
@@ -1049,7 +1052,7 @@ function main()
 				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 			titan = {
-				reaction = 0.75, aimError = 7.0, turnSpeed = 32.0, burst = 0.5, pause = 0.5, leadMin = 0.0, triggerAngleMax = 14.0
+				reaction = 0.65, aimError = 6.0, turnSpeed = 37.0, burst = 0.6, pause = 0.45, leadMin = 0.0, triggerAngleMax = 14.0
 				dashCooldownScale = 1.6
 				dodgeOdds = 8
 				dodgeOddsHurt = 3
@@ -1072,7 +1075,7 @@ function main()
 		{
 			level = 1
 			pilot = {
-				reaction = 0.6, aimError = 5.0, turnSpeed = 40.0, burst = 0.6, pause = 0.4, leadMin = 0.0, triggerAngleMax = 14.0
+				reaction = 0.5, aimError = 4.25, turnSpeed = 46.0, burst = 0.7, pause = 0.35, leadMin = 0.0, triggerAngleMax = 14.0
 				hopIntervalScale = 1.0
 				doubleJumpChance = BOT_COMBAT_DOUBLE_JUMP_CHANCE
 				wallrunScale = 1.0
@@ -1094,7 +1097,7 @@ function main()
 				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 			titan = {
-				reaction = 0.6, aimError = 5.0, turnSpeed = 40.0, burst = 0.6, pause = 0.4, leadMin = 0.0, triggerAngleMax = 14.0
+				reaction = 0.5, aimError = 4.25, turnSpeed = 46.0, burst = 0.7, pause = 0.35, leadMin = 0.0, triggerAngleMax = 14.0
 				dashCooldownScale = 1.0
 				dodgeOdds = 5
 				dodgeOddsHurt = 2
@@ -1117,7 +1120,7 @@ function main()
 		{
 			level = 2
 			pilot = {
-				reaction = 0.35, aimError = 2.5, turnSpeed = 60.0, burst = 0.9, pause = 0.25, leadMin = 0.6, triggerAngleMax = 11.0
+				reaction = 0.3, aimError = 2.1, turnSpeed = 69.0, burst = 1.05, pause = 0.2, leadMin = 0.6, triggerAngleMax = 11.0
 				hopIntervalScale = 1.0
 				doubleJumpChance = BOT_COMBAT_DOUBLE_JUMP_CHANCE
 				wallrunScale = 1.0
@@ -1140,7 +1143,7 @@ function main()
 			}
 			// titans on high play exactly like normal
 			titan = {
-				reaction = 0.6, aimError = 5.0, turnSpeed = 40.0, burst = 0.6, pause = 0.4, leadMin = 0.0, triggerAngleMax = 14.0
+				reaction = 0.5, aimError = 4.25, turnSpeed = 46.0, burst = 0.7, pause = 0.35, leadMin = 0.0, triggerAngleMax = 14.0
 				dashCooldownScale = 1.0
 				dodgeOdds = 5
 				dodgeOddsHurt = 2
@@ -1163,7 +1166,7 @@ function main()
 		{
 			level = 3
 			pilot = {
-				reaction = 0.2, aimError = 1.0, turnSpeed = 90.0, burst = 1.2, pause = 0.15, leadMin = 0.85, triggerAngleMax = 7.0
+				reaction = 0.17, aimError = 0.85, turnSpeed = 100.0, burst = 1.35, pause = 0.13, leadMin = 0.85, triggerAngleMax = 7.0
 				hopIntervalScale = 1.0
 				doubleJumpChance = BOT_COMBAT_DOUBLE_JUMP_CHANCE
 				wallrunScale = 1.0
@@ -1185,7 +1188,7 @@ function main()
 				humanTargetBias = 1.0	// target score scale for human players (lower = picked first)
 			}
 			titan = {
-				reaction = 0.2, aimError = 1.0, turnSpeed = 90.0, burst = 1.2, pause = 0.15, leadMin = 0.9, triggerAngleMax = 6.0
+				reaction = 0.17, aimError = 0.85, turnSpeed = 100.0, burst = 1.35, pause = 0.13, leadMin = 0.9, triggerAngleMax = 6.0
 				dashCooldownScale = 0.6
 				dodgeOdds = 3
 				dodgeOddsHurt = 1
@@ -1322,7 +1325,7 @@ function main()
 		mp_weapon_satchel = { minDist = 150.0, maxDist = 500.0, lift = 0.04, liftMax = 30.0, drop = true }
 		mp_weapon_proximity_mine = { minDist = 100.0, maxDist = 450.0, lift = 0.04, liftMax = 30.0, drop = true }
 		// Frontier Overhaul's throwing knife: thrown flat and fast, aimed straight at the body, close up only.
-		mp_weapon_mega5 = { minDist = 0.0, maxDist = BOT_KNIFE_MAX_DIST, lift = 0.0, liftMax = 0.0, drop = false, straight = true }
+		mp_weapon_throwing_knife = { minDist = 0.0, maxDist = BOT_KNIFE_MAX_DIST, lift = 0.0, liftMax = 0.0, drop = false, straight = true }
 	}
 	file.ordnanceMissReported <- {}	// titan ordnance class -> true once a held press was seen not firing
 	file.archerBroken <- false		// locked Archer presses kept firing nothing: not an anti-titan weapon this map
@@ -1337,8 +1340,7 @@ function main()
 		mp_titanweapon_triple_threat = { min = 400.0, max = 700.0 }
 		mp_titanweapon_rocket_launcher = { min = 500.0, max = 850.0 }
 		mp_titanweapon_xo16 = { min = 550.0, max = 1000.0 }
-		mp_titanweapon_minigun = { min = 550.0, max = 1000.0 }
-		mp_weapon_mega3 = { min = 450.0, max = 900.0 }
+		mp_titanweapon_minigun = { min = 450.0, max = 900.0 }	// Frontier Overhaul's Thunderbolt
 		mp_titanweapon_40mm = { min = 650.0, max = 1100.0 }
 		mp_titanweapon_sniper = { min = 1200.0, max = 2000.0 }
 		mp_titanweapon_charge_cannon = { min = 1100.0, max = 1800.0 }
@@ -11572,7 +11574,7 @@ function UpdateTitanPreferredDist( bot, brain )
 	local weapon = bot.GetActiveWeapon()
 	if ( !IsValid( weapon ) )
 		return brain.titanPreferredDist
-	local weaponClass = weapon.GetWeaponClassName()
+	local weaponClass = BotWeaponClass( weapon )
 	if ( weaponClass == brain.titanRangeClass )
 		return brain.titanPreferredDist
 	brain.titanRangeClass = weaponClass
@@ -13138,7 +13140,7 @@ function GetBotUsableAntiTitanWeapon( bot )
 // the aim), "charge" (Charge Rifle: hold until fully charged, then let go), or null.
 function GetWeaponFireMode( weapon )
 {
-	local weaponClass = weapon.GetWeaponClassName()
+	local weaponClass = BotWeaponClass( weapon )
 	if ( weaponClass == "mp_weapon_rocket_launcher" )
 	{
 		local guided = false
@@ -13322,7 +13324,25 @@ function UpdateAbilities( bot, brain, isTitan, hasVisibleTarget )
 function GetBotTacticalClass( bot )
 {
 	local tactical = bot.GetOffhandWeapon( 1 )
-	return IsValid( tactical ) ? tactical.GetWeaponClassName() : ""
+	return IsValid( tactical ) ? BotWeaponClass( tactical ) : ""
+}
+
+// The weapon's class, with older Frontier Overhaul gear (mp_weapon_megaN) under its current name.
+function BotWeaponClass( weapon )
+{
+	local weaponClass = weapon.GetWeaponClassName()
+	switch ( weaponClass )
+	{
+		case "mp_weapon_mega3":
+			return BOT_FO_MINIGUN
+		case "mp_weapon_mega5":
+			return BOT_FO_KNIFE
+		case "mp_weapon_mega6":
+			return BOT_FO_COVER
+		case "mp_weapon_mega7":
+			return BOT_FO_HOLOGRAM
+	}
+	return weaponClass
 }
 
 //---------------------------------------------------------
@@ -13476,7 +13496,7 @@ function WantsHologram( bot, brain, hasVisibleTarget, healthFrac )
 // Throw range and arc for this ordnance (see file.ordnanceProfiles); frag-like defaults otherwise.
 function GetOrdnanceProfile( weapon )
 {
-	local weaponClass = weapon.GetWeaponClassName()
+	local weaponClass = BotWeaponClass( weapon )
 	if ( weaponClass in file.ordnanceProfiles )
 		return file.ordnanceProfiles[ weaponClass ]
 	return { minDist = BOT_ORDNANCE_MIN_DIST, maxDist = BOT_ORDNANCE_MAX_DIST, lift = 0.008, liftMax = 12.0, drop = false }
@@ -13602,6 +13622,26 @@ function GetSmartAmmoLockCount( weapon )
 			locks += floor( target.fraction )
 	}
 	return locks
+}
+
+// Lock-on ordnance (Multi-Target Missiles, Slaved Warheads) only goes at what the weapon itself can
+// lock: titans, and grunts/spectres when its settings allow them. Never pilots on foot (the locks are
+// set from script, so nothing else stops it; GetSmartAmmoMaxLocks falls back to 3 for any player).
+function CanTitanOrdnanceLock( weapon, target )
+{
+	if ( IsTitanEntity( target ) )
+		return true
+	if ( target.IsPlayer() )
+		return false
+	local key = target.GetClassname() == "npc_spectre" ? "smart_ammo_target_max_locks_spectre" : "smart_ammo_target_max_locks_soldier"
+	local locks = null
+	try { locks = weapon.GetWeaponModSetting( key ) }
+	catch ( e ) {}
+	if ( locks == null || locks < 1 )
+		return false
+	try { locks = SmartAmmo_GetTargetMaxLocks( weapon, target ) }
+	catch ( e ) {}
+	return locks != null && locks >= 1
 }
 
 // Titans always get the ordnance; grunts/spectres when bunched up; pilots often. The pilot roll is
@@ -13748,6 +13788,8 @@ function UpdateTitanOrdnance( bot, brain, hasVisibleTarget )
 		return 0
 
 	local mode = GetTitanOrdnanceMode( weapon )
+	if ( mode != "tap" && !CanTitanOrdnanceLock( weapon, target ) )
+		return 0
 	if ( mode == "lock" )
 	{
 		// Pressed without a full lock it only dry-fires and starts the cooldown.
@@ -14084,7 +14126,7 @@ function IsLongRangeTitanWeapon( weapon )
 {
 	if ( !IsValid( weapon ) )
 		return false
-	local weaponClass = weapon.GetWeaponClassName()
+	local weaponClass = BotWeaponClass( weapon )
 	return weaponClass in file.titanWeaponRanges && file.titanWeaponRanges[ weaponClass ].min >= BOT_TITAN_LONG_RANGE_MIN
 }
 

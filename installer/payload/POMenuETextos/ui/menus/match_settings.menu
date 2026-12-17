@@ -603,7 +603,8 @@ resource/ui/menus/match_settings.menu
 		}
 
 		// Pilot bots: a second column, to the right of the AI section (the first one is full; higher up
-		// it would cover the long setting descriptions).
+		// it would cover the long setting descriptions). Narrower than the stock column so it still fits
+		// on screen at 16:10 and 4:3 (full width it ran off the right edge).
 		ImgBotSubheaderBackground
 		{
 			ControlName				ImagePanel
@@ -611,7 +612,8 @@ resource/ui/menus/match_settings.menu
 			pin_to_sibling			ImgAISubheaderBackground
 			pin_corner_to_sibling	0
 			pin_to_sibling_corner	1
-			xpos					45
+			xpos					10
+			wide					210
 		}
 		LblBotSubheaderText
 		{
@@ -633,6 +635,7 @@ resource/ui/menus/match_settings.menu
 			pin_corner_to_sibling	0
 			pin_to_sibling_corner	2
 			xpos					10
+			wide					190
 			navUp					BtnAILethality
 			navDown					BtnBotLethality
 			tabPosition				1
@@ -662,6 +665,7 @@ resource/ui/menus/match_settings.menu
 			pin_to_sibling			BtnBotCount
 			pin_corner_to_sibling	0
 			pin_to_sibling_corner	2
+			wide					190
 			navUp					BtnBotCount
 			navDown					BtnScoreLimit
 			tabPosition				1

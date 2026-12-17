@@ -1,0 +1,8 @@
+"AddonInfo"
+{
+	"addontitle"			"Pilot Bots - Frontier Overhaul + AllStar"
+	"addonDescription"	"The files Frontier Overhaul and R1.5Delta AllStar both replace, merged so the two run together. Added by the Pilot Bots installer; keep it above both in the addon list."
+	"addonversion"		"1.0.0"
+	"addonauthor"		"Pilot Bots"
+	"addonContent_Script"	"1"
+}
