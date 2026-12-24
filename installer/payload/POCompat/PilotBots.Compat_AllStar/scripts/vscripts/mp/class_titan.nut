@@ -187,10 +187,23 @@ function GiveTitanWeaponsForPlayer( player, titan, existingTitan = false )
 				{
 					if( t_a.weapon_overrides != null )
 					{
+						// Pilot Bots compat: the mods of the loadout's weapon do not fit the weapon that replaces it ("Error
+						// calculating bitfield for mods"), and that error stopped GiveTitanWeaponsForPlayer before the titan got
+						// its core: the replacement comes without mods.
 						if( t_a.weapon_overrides.replaces_tactical == true )
-							offhand_weaponry[1].weapon = TryReplacementOverride( offhand_weaponry[1].weapon, offhand_weaponry[0].weapon, t_a.weapon_overrides, 1 )
+						{
+							local replaced = TryReplacementOverride( offhand_weaponry[1].weapon, offhand_weaponry[0].weapon, t_a.weapon_overrides, 1 )
+							if ( replaced != offhand_weaponry[1].weapon )
+								offhand_weaponry[1].mods = []
+							offhand_weaponry[1].weapon = replaced
+						}
 						if( t_a.weapon_overrides.replaces_ordnance == true )
-							offhand_weaponry[0].weapon = TryReplacementOverride( offhand_weaponry[1].weapon, offhand_weaponry[0].weapon, t_a.weapon_overrides, 0 )
+						{
+							local replaced = TryReplacementOverride( offhand_weaponry[1].weapon, offhand_weaponry[0].weapon, t_a.weapon_overrides, 0 )
+							if ( replaced != offhand_weaponry[0].weapon )
+								offhand_weaponry[0].mods = []
+							offhand_weaponry[0].weapon = replaced
+						}
 						if( t_a.weapon_overrides.replaces_primary == true )
 						{
 							local p_weap = titan.GetActiveWeapon().GetWeaponClassName()
@@ -198,6 +211,23 @@ function GiveTitanWeaponsForPlayer( player, titan, existingTitan = false )
 							titan.GiveWeapon( TryReplacementOverride( null, null, t_a.weapon_overrides, 2 ) )
 						}
 					}
+				}
+			}
+		}
+
+		// Pilot Bots compat: never the same weapon in both slots (the engine refuses the second one with a script error,
+		// and the rest of the titan, its core included, is never given). The ordnance slot takes another one.
+		if ( offhand_weaponry[0].weapon != null && offhand_weaponry[0].weapon == offhand_weaponry[1].weapon )
+		{
+			local spares = [ "mp_titanweapon_salvo_rockets", "mp_titanweapon_shoulder_rockets", "mp_titanweapon_dumbfire_rockets", "mp_titanweapon_homing_rockets" ]
+			foreach ( spare in spares )
+			{
+				if ( spare != offhand_weaponry[1].weapon )
+				{
+					printt( "Pilot Bots compat: " + offhand_weaponry[0].weapon + " in both titan offhand slots, ordnance is now " + spare )
+					offhand_weaponry[0].weapon = spare
+					offhand_weaponry[0].mods = []
+					break
 				}
 			}
 		}
@@ -521,6 +551,8 @@ function TryReplacementOverride( loadout_special, loadout_ordnance, weap_table, 
 	}
 }
 
+// Pilot Bots compat: AllStar named the Titan bubble shield mp_titanweapon_bubble_shield, which is no weapon
+// ("Can't find weapon"); it is mp_titanability_bubble_shield.
 function TryDualOffhandWeaponry( loadout_special, loadout_ordnance, replaces_tactical_instead )
 {
 	if( replaces_tactical_instead == true)
@@ -548,7 +580,7 @@ function TryDualOffhandWeaponry( loadout_special, loadout_ordnance, replaces_tac
 				}
 				return "mp_titanweapon_dumbfire_rockets"
 			
-			case "mp_titanweapon_bubble_shield":
+			case "mp_titanability_bubble_shield":
 				if ( loadout_ordnance == "mp_titanweapon_shoulder_rockets" )
 				{
 					return "mp_titanweapon_dumbfire_rockets"
@@ -574,7 +606,7 @@ function TryDualOffhandWeaponry( loadout_special, loadout_ordnance, replaces_tac
 			case "mp_titanweapon_salvo_rockets":
 				if ( loadout_special == "mp_titanweapon_charge_cannon" )
 				{
-					return "mp_titanweapon_bubble_shield"
+					return "mp_titanability_bubble_shield"
 				}
 				return "mp_titanweapon_charge_cannon"
 			
@@ -593,11 +625,11 @@ function TryDualOffhandWeaponry( loadout_special, loadout_ordnance, replaces_tac
 				return "mp_titanability_smoke"
 			
 			case "mp_titanweapon_shoulder_rockets":
-				if ( loadout_special == "mp_titanweapon_bubble_shield" )
+				if ( loadout_special == "mp_titanability_bubble_shield" )
 				{
 					return "mp_titanability_smoke"
 				}
-				return "mp_titanweapon_bubble_shield"
+				return "mp_titanability_bubble_shield"
 			
 			default:
 				if ( loadout_ordnance == "mp_titanweapon_salvo_rockets" )
@@ -607,7 +639,12 @@ function TryDualOffhandWeaponry( loadout_special, loadout_ordnance, replaces_tac
 				if ( loadout_ordnance == "mp_titanweapon_dumbfire_rockets" )
 					return "mp_titanability_smoke"
 				if ( loadout_ordnance == "mp_titanweapon_shoulder_rockets" )
-					return "mp_titanweapon_bubble_shield"
+					return "mp_titanability_bubble_shield"
+				// Pilot Bots compat: an ordnance this list doesn't know (Frontier Overhaul's shoulder turret) got the
+				// vortex shield even with the vortex shield as the tactical: the same weapon twice ("already equipped in
+				// another slot") stopped the titan's creation halfway, and a bot hopping out made broken titans until the game crashed.
+				if ( loadout_special == "mp_titanweapon_vortex_shield" )
+					return "mp_titanweapon_charge_cannon"
 				return "mp_titanweapon_vortex_shield"
 		}
 	}

@@ -3,4 +3,5 @@ scripts\vscripts\client\cl_main_hud.nut
 scripts\vscripts\mp\_titan_hotdrop.nut
 scripts\vscripts\mp\_titan_npc.nut
 scripts\vscripts\mp\_titan_npc_behavior.nut
+scripts\vscripts\mp\mp_nest2.nut
 scripts\weapons\mp_titanweapon_shoulder_turret.txt

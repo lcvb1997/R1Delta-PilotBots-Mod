@@ -32,6 +32,7 @@
 #pragma comment(lib, "advapi32.lib")
 
 #include "version.h"
+#include "compat_fingerprint.h"
 
 //=============================================================================
 // Log: pilotbots.log next to this DLL (r1delta\bin_delta). The launcher starts the game with the
@@ -94,7 +95,7 @@ static bool IsJmp(uintptr_t addr)
 // launcher.dll (vscript). R1Delta 2.x ran the retail Titanfall launcher.dll; R1Delta 5.x runs the
 // Titanfall Online build from r1delta\bin_tfo. Same Squirrel 2.2.3, other addresses, and in the TFO
 // build sq_pushinteger/sq_pushfloat take the VM as first argument (no unused leading pointer).
-// TFO addresses come from R1Delta 5.1.2's own address table and hook list for that launcher.dll.
+// TFO addresses come from R1Delta 5.1.2's own address table and hook list for that launcher.dll (checked again on 5.1.3: unchanged).
 struct LauncherBuild {
 	const char* name;
 	uintptr_t createNewVM;
@@ -798,6 +799,165 @@ static SQInteger Script_PilotBotsLog(HSQUIRRELVM v)
 	return 0;
 }
 
+//=============================================================================
+// Banners: the server VM hands a styled announcement to the client VM of the same process (the host's
+// game), which shows it with the game's own announcement HUD (autorun/cl_pilotbots_captain.nut). Remote
+// functions can't be registered by a mod (they are numbered while _remote_functions.nut loads), so the
+// text goes through this DLL instead. A short queue: every post gets the next sequence number, and the
+// client asks for everything after the last number it saw. Locked: the two VMs may think on different threads.
+//=============================================================================
+struct Banner { int seq; std::string text; };
+static std::vector<Banner> g_banners;
+static int g_bannerSeq;
+static SRWLOCK g_bannerLock = SRWLOCK_INIT;
+static const size_t kBannerKeep = 8;
+static const size_t kBannerMaxText = 1024;
+
+// PilotBotsBannerPost( text ) (server VM): queue a banner. Returns its sequence number.
+static SQInteger Script_PilotBotsBannerPost(HSQUIRRELVM v)
+{
+	const char* text = nullptr;
+	if (SQ_FAILED(sq_getstring(v, 2, &text)) || !text)
+		return sq_throwerror(v, "text must be a string");
+	AcquireSRWLockExclusive(&g_bannerLock);
+	Banner b;
+	b.seq = ++g_bannerSeq;
+	b.text.assign(text, strnlen(text, kBannerMaxText));
+	g_banners.push_back(b);
+	if (g_banners.size() > kBannerKeep)
+		g_banners.erase(g_banners.begin());
+	int seq = b.seq;
+	ReleaseSRWLockExclusive(&g_bannerLock);
+	PushInteger(v, seq);
+	return 1;
+}
+
+// PilotBotsBannerPoll( lastSeq ) (client VM): "" when nothing is newer than lastSeq, else the newer banners,
+// each "<seq>\x1e<text>", separated by "\x1d" (characters the texts never contain).
+static SQInteger Script_PilotBotsBannerPoll(HSQUIRRELVM v)
+{
+	int last = 0;
+	if (!GetIntArg(v, 2, last))
+		return sq_throwerror(v, "lastSeq must be an integer");
+	std::string out;
+	AcquireSRWLockShared(&g_bannerLock);
+	for (const Banner& b : g_banners) {
+		if (b.seq <= last)
+			continue;
+		if (!out.empty())
+			out += '\x1d';
+		out += std::to_string(b.seq);
+		out += '\x1e';
+		out += b.text;
+	}
+	ReleaseSRWLockShared(&g_bannerLock);
+	sq_pushstring(v, out.c_str(), (SQInteger)out.size());
+	return 1;
+}
+
+//=============================================================================
+// Learning data: small text files the bot scripts keep between matches (what the bots learned about the
+// maps and the players). They live in %LOCALAPPDATA%\PilotBots\learning, outside the R1Delta client folder,
+// which the launcher replaces on every update, and outside the mod's own files, so updating or reinstalling
+// Pilot Bots keeps them. Names are limited to [a-z0-9_.-] (no paths); each file is capped at kDataMaxSize.
+//=============================================================================
+static const size_t kDataMaxSize = 1024 * 1024;
+
+static bool DataPath(const char* name, std::wstring& path)
+{
+	size_t len = strlen(name);
+	if (len == 0 || len > 64 || name[0] == '.')
+		return false;
+	for (size_t i = 0; i < len; i++) {
+		char c = name[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+			return false;
+	}
+	wchar_t base[MAX_PATH];
+	DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+	if (n == 0 || n >= MAX_PATH)
+		return false;
+	path = base;
+	path += L"\\PilotBots";
+	CreateDirectoryW(path.c_str(), nullptr);
+	path += L"\\learning";
+	CreateDirectoryW(path.c_str(), nullptr);
+	path += L"\\";
+	for (size_t i = 0; i < len; i++)
+		path += (wchar_t)name[i];
+	path += L".txt";
+	return true;
+}
+
+// PilotBotsDataLoad( name ): the file's text, or an empty string if there is none (or it can't be read).
+static SQInteger Script_PilotBotsDataLoad(HSQUIRRELVM v)
+{
+	const char* name = nullptr;
+	if (SQ_FAILED(sq_getstring(v, 2, &name)) || !name)
+		return sq_throwerror(v, "name must be a string");
+	std::wstring path;
+	if (!DataPath(name, path))
+		return sq_throwerror(v, "invalid data name (use a-z, 0-9, _ - .)");
+
+	std::string text;
+	HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (f != INVALID_HANDLE_VALUE) {
+		LARGE_INTEGER size;
+		if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && (size_t)size.QuadPart <= kDataMaxSize) {
+			text.resize((size_t)size.QuadPart);
+			DWORD read = 0;
+			if (!ReadFile(f, &text[0], (DWORD)text.size(), &read, nullptr) || read != text.size())
+				text.clear();
+		}
+		else if (size.QuadPart > (LONGLONG)kDataMaxSize)
+			Log("PilotBotsDataLoad(%s): file over %u bytes, ignored", name, (unsigned)kDataMaxSize);
+		CloseHandle(f);
+	}
+	// (A NUL would cut the string short in the script; the scripts never write one.)
+	text.resize(strlen(text.c_str()));
+	sq_pushstring(v, text.c_str(), (SQInteger)text.size());
+	return 1;
+}
+
+// PilotBotsDataSave( name, text ): writes the file whole (to a temporary file first, then swapped in, so a
+// crash mid-write leaves the previous version). Returns 1 on success, 0 on failure (logged).
+static SQInteger Script_PilotBotsDataSave(HSQUIRRELVM v)
+{
+	const char* name = nullptr;
+	const char* text = nullptr;
+	if (SQ_FAILED(sq_getstring(v, 2, &name)) || !name)
+		return sq_throwerror(v, "name must be a string");
+	if (SQ_FAILED(sq_getstring(v, 3, &text)) || !text)
+		return sq_throwerror(v, "text must be a string");
+	std::wstring path;
+	if (!DataPath(name, path))
+		return sq_throwerror(v, "invalid data name (use a-z, 0-9, _ - .)");
+	size_t len = strlen(text);
+	if (len > kDataMaxSize) {
+		Log("PilotBotsDataSave(%s): %u bytes, over the %u byte limit; not saved", name, (unsigned)len, (unsigned)kDataMaxSize);
+		PushInteger(v, 0);
+		return 1;
+	}
+
+	std::wstring tmp = path + L".tmp";
+	bool ok = false;
+	HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (f != INVALID_HANDLE_VALUE) {
+		DWORD written = 0;
+		ok = WriteFile(f, text, (DWORD)len, &written, nullptr) && written == len;
+		ok = FlushFileBuffers(f) && ok;
+		CloseHandle(f);
+		if (ok)
+			ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+		if (!ok)
+			DeleteFileW(tmp.c_str());
+	}
+	if (!ok)
+		Log("PilotBotsDataSave(%s): write failed (error %lu)", name, GetLastError());
+	PushInteger(v, ok ? 1 : 0);
+	return 1;
+}
+
 static SQInteger Script_BotSetInput(HSQUIRRELVM v)
 {
 	BotInput* input = GetBotInputArg(v);
@@ -951,6 +1111,12 @@ static SQFuncReg MakeReg(const char* name, SQFUNCTION fn, const char* typeMask, 
 static SQFuncReg g_serverRegs[] = {
 	MakeReg("PilotBotsPing", Script_PilotBotsPing, ".", 1, "string", "", "pilotbots.dll status"),
 	MakeReg("PilotBotsLog", Script_PilotBotsLog, ".s", 2, "void", "string text", "Append a line to pilotbots.log"),
+	MakeReg("PilotBotsBannerPost", Script_PilotBotsBannerPost, ".s", 2, "int", "string text",
+		"Queue a banner for the client VM of this process (see PilotBotsBannerPoll). Returns its sequence number."),
+	MakeReg("PilotBotsDataLoad", Script_PilotBotsDataLoad, ".s", 2, "string", "string name",
+		"Text of %LOCALAPPDATA%\\PilotBots\\learning\\<name>.txt, or an empty string."),
+	MakeReg("PilotBotsDataSave", Script_PilotBotsDataSave, ".ss", 3, "int", "string name, string text",
+		"Replace %LOCALAPPDATA%\\PilotBots\\learning\\<name>.txt with text. 1 on success, 0 on failure."),
 	MakeReg("BotSetInput", Script_BotSetInput, ".Iffffi", 7, "void",
 		"entity bot, float forward, float side, float pitch, float yaw, int buttons",
 		"Set the movement, view angles and held buttons written into a bot's usercmds."),
@@ -968,6 +1134,12 @@ static SQFuncReg g_serverRegs[] = {
 	MakeReg("NavFindPathPilot", Script_NavFindPathPilot, ".ffffffiff", 10, "array",
 		"float sx, float sy, float sz, float ex, float ey, float ez, int hull, float maxRise, float maxGap",
 		"Like NavFindPath, but NPC traverse links are only used where a pilot can follow: at most maxRise up and maxGap across."),
+};
+
+// Client VM: only what the client scripts need.
+static SQFuncReg g_clientRegs[] = {
+	MakeReg("PilotBotsBannerPoll", Script_PilotBotsBannerPoll, ".i", 2, "string", "int lastSeq",
+		"Banners queued by the server VM after lastSeq: \"<seq>\\x1e<text>\" joined by \\x1d, or an empty string."),
 };
 
 //=============================================================================
@@ -1094,8 +1266,14 @@ static bool HookOne(const char* name, uintptr_t target, void* detour, void** ori
 	MH_STATUS s = MH_CreateHook(reinterpret_cast<void*>(target), detour, original);
 	if (s == MH_OK)
 		s = MH_EnableHook(reinterpret_cast<void*>(target));
-	Log("hook %s: %s (%d)", name, s == MH_OK ? "ok" : "FAILED", s);
-	return s == MH_OK;
+	if (s == MH_OK) {
+		Log("hook %s: ok (0)", name);
+		return true;
+	}
+	// MH_ERROR_MEMORY_ALLOC (9): no free memory near the target for the trampoline.
+	Log("hook %s: FAILED (%d)%s at %p", name, s, s == MH_ERROR_MEMORY_ALLOC ? " no free memory near the target" : "",
+		reinterpret_cast<void*>(target));
+	return false;
 }
 
 // Server script errors ("SCRIPT ERROR: ..." + "CALLSTACK" + frames) only reach the console and
@@ -1215,6 +1393,12 @@ static void* Hook_CreateNewVM(__int64 a1, int a2, unsigned int context)
 	RegisterConVars();	// no-op once done; retries if the cvar system was not ready at server.dll load
 	if (vm && context == 2)	// 2 = UI VM
 		LoadLocalization();
+	if (vm && context == 1) {	// 1 = client VM
+		for (SQFuncReg& r : g_clientRegs)
+			g_addSquirrelReg(vm, &r);
+		Log("CreateNewVM: client VM %p, %d natives registered", vm, (int)(sizeof(g_clientRegs) / sizeof(g_clientRegs[0])));
+		return vm;
+	}
 	if (!vm || context != 0)	// 0 = server VM
 		return vm;
 
@@ -1298,134 +1482,6 @@ static void InstallVMHook()
 // Runs in DllMain (loader lock): plain file and registry calls only, SHA1 computed here.
 static const char* const kCompatAS = "PilotBots.Compat_AllStar";
 static const char* const kCompatBoth = "PilotBots.Compat_FO_AllStar";
-
-struct Sha1 {
-	uint32_t h[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
-	uint8_t block[64];
-	size_t used = 0;
-	uint64_t bits = 0;
-
-	static uint32_t Rol(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }
-	void Compress()
-	{
-		uint32_t w[80];
-		for (int i = 0; i < 16; i++)
-			w[i] = (uint32_t)block[i * 4] << 24 | (uint32_t)block[i * 4 + 1] << 16 | (uint32_t)block[i * 4 + 2] << 8 | block[i * 4 + 3];
-		for (int i = 16; i < 80; i++)
-			w[i] = Rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-		uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
-		for (int i = 0; i < 80; i++) {
-			uint32_t f, k;
-			if (i < 20) { f = (b & c) | (~b & d); k = 0x5A827999; }
-			else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
-			else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
-			else { f = b ^ c ^ d; k = 0xCA62C1D6; }
-			uint32_t t = Rol(a, 5) + f + e + k + w[i];
-			e = d; d = c; c = Rol(b, 30); b = a; a = t;
-		}
-		h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
-	}
-	void Update(const void* data, size_t len)
-	{
-		const uint8_t* p = static_cast<const uint8_t*>(data);
-		bits += (uint64_t)len * 8;
-		while (len--) {
-			block[used++] = *p++;
-			if (used == 64) { Compress(); used = 0; }
-		}
-	}
-	std::string Hex()
-	{
-		uint64_t total = bits;
-		uint8_t pad = 0x80;
-		Update(&pad, 1);
-		pad = 0;
-		while (used != 56)
-			Update(&pad, 1);
-		for (int i = 7; i >= 0; i--) {
-			uint8_t b = (uint8_t)(total >> (i * 8));
-			Update(&b, 1);
-		}
-		char out[41];
-		for (int i = 0; i < 5; i++)
-			sprintf_s(out + i * 8, 9, "%08x", h[i]);
-		return out;
-	}
-};
-
-static bool ReadWholeFile(const std::wstring& path, std::string& out)
-{
-	HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-	if (f == INVALID_HANDLE_VALUE)
-		return false;
-	LARGE_INTEGER size;
-	bool ok = GetFileSizeEx(f, &size) && size.QuadPart < (256LL << 20);
-	if (ok) {
-		out.resize((size_t)size.QuadPart);
-		DWORD got = 0;
-		ok = out.empty() || (ReadFile(f, &out[0], (DWORD)out.size(), &got, nullptr) && got == out.size());
-	}
-	CloseHandle(f);
-	return ok;
-}
-
-static bool FileSha1(const std::wstring& path, std::string& hex)
-{
-	HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-	if (f == INVALID_HANDLE_VALUE)
-		return false;
-	Sha1 sha;
-	static uint8_t buf[64 * 1024];
-	DWORD got = 0;
-	bool ok = true;
-	while ((ok = ReadFile(f, buf, sizeof(buf), &got, nullptr) != FALSE) && got)
-		sha.Update(buf, got);
-	CloseHandle(f);
-	if (ok)
-		hex = sha.Hex();
-	return ok;
-}
-
-static std::wstring Widen(const std::string& s)
-{
-	std::wstring w;
-	int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-	if (n > 0) {
-		w.resize(n);
-		MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
-	}
-	return w;
-}
-
-static std::vector<std::string> SplitLines(const std::string& data)
-{
-	std::vector<std::string> lines;
-	size_t start = 0;
-	while (start < data.size()) {
-		size_t end = data.find('\n', start);
-		if (end == std::string::npos)
-			end = data.size();
-		std::string line = data.substr(start, end - start);
-		if (!line.empty() && line.back() == '\r')
-			line.pop_back();
-		lines.push_back(line);
-		start = end + 1;
-	}
-	return lines;
-}
-
-static std::string Trim(const std::string& s)
-{
-	size_t a = s.find_first_not_of(" \t\r\n");
-	if (a == std::string::npos)
-		return std::string();
-	return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
-}
-
-static bool SameText(const std::string& a, const std::string& b)
-{
-	return a.size() == b.size() && _strnicmp(a.c_str(), b.c_str(), a.size()) == 0;
-}
 
 static std::string Lower(std::string s)
 {
@@ -1519,28 +1575,6 @@ static bool AddonEnabled(const std::vector<std::string>& list, const std::string
 		if (SameText(FirstQuoted(line), name))
 			enabled = QuotedAfter(line, name) == "1";
 	return enabled;
-}
-
-// Each "path|sha1" line of the list: the file is in dir with that content. count = number of lines.
-static bool MatchesFingerprint(const std::wstring& listFile, const std::wstring& dir, size_t& count)
-{
-	count = 0;
-	std::string data;
-	if (!ReadWholeFile(listFile, data))
-		return false;
-	bool ok = true;
-	for (const std::string& line : SplitLines(data)) {
-		size_t p = line.find('|');
-		if (p == std::string::npos)
-			continue;
-		count++;
-		std::string hex;
-		if (!ok)
-			continue;
-		if (!FileSha1(dir + Widen(line.substr(0, p)), hex) || !SameText(hex, Trim(line.substr(p + 1))))
-			ok = false;
-	}
-	return ok;
 }
 
 static std::string U8(const std::wstring& w)

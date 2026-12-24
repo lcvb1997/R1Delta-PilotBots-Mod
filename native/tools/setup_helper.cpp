@@ -6,14 +6,20 @@
 //
 //   PilotBotsSetupHelper <in.dll> <out.dll>   add the import (out may equal in); exit 0 also when present
 //   PilotBotsSetupHelper --check <dll>        exit 0 if the import is present, 1 if not
+//   PilotBotsSetupHelper --match <list> <dir> exit 0 if every "path|sha1" line of the list is a file in dir with
+//                                             that content (CRLF read as LF, see compat_fingerprint.h), 1 if not
 //
-// Exit codes: 0 ok, 1 import not present (--check), 2 usage, 3 io error, 4 unsupported PE.
+// Exit codes: 0 ok, 1 import not present (--check) / no match (--match), 2 usage, 3 io error, 4 unsupported PE.
 
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
+#include <shellapi.h>
+#include "../src/compat_fingerprint.h"
+
+#pragma comment(lib, "shell32.lib")
 
 static const char* kDll = "pilotbots.dll";
 static const char* kFunc = "PilotBots_Init";
@@ -113,9 +119,24 @@ static bool HasImport(Pe& pe, std::vector<IMAGE_IMPORT_DESCRIPTOR>& descs)
 
 int main(int argc, char** argv)
 {
+	if (argc == 4 && strcmp(argv[1], "--match") == 0) {
+		// wide paths: the game folder may have any characters in it
+		int wargc = 0;
+		LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+		if (!wargv || wargc != 4)
+			return 2;
+		std::wstring dir(wargv[3]);
+		if (!dir.empty() && dir.back() != L'\\')
+			dir += L'\\';
+		size_t count = 0;
+		bool ok = MatchesFingerprint(wargv[2], dir, count);
+		LocalFree(wargv);
+		printf("%s (%zu files listed)\n", ok ? "match" : "no match", count);
+		return ok ? 0 : 1;
+	}
 	bool check = argc == 3 && strcmp(argv[1], "--check") == 0;
 	if (!check && argc != 3) {
-		fprintf(stderr, "usage: PilotBotsSetupHelper <in.dll> <out.dll> | PilotBotsSetupHelper --check <dll>\n");
+		fprintf(stderr, "usage: PilotBotsSetupHelper <in.dll> <out.dll> | --check <dll> | --match <list> <dir>\n");
 		return 2;
 	}
 	const char* in = check ? argv[2] : argv[1];

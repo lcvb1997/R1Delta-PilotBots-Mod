@@ -13,6 +13,12 @@ const BOT_SIGHT_RANGE			= 4000.0
 const BOT_SIGHT_RADIUS			= 4000	// int copy for GetNPCArrayEx
 const BOT_NPC_TARGET_BIAS		= 1.8	// pilots are the real fight: a grunt/spectre must be much closer to be picked first
 const BOT_TARGET_MEMORY			= 4.0	// seconds to keep chasing the last seen position
+const BOT_AWARE_FADE_TIME		= 2.0	// seconds for a full awareness to fade away once the enemy is out of sight
+const BOT_AWARE_FAR_DIST		= 1800.0	// beyond this an enemy is noticed more slowly...
+const BOT_AWARE_FAR_SCALE		= 0.6
+const BOT_AWARE_TITAN_SCALE		= 3.0	// ...a titan is big and loud, noticed faster...
+const BOT_AWARE_FAST_SPEED		= 260.0	// ...and so is a pilot running past
+const BOT_AWARE_FAST_SCALE		= 1.5
 const BOT_REPATH_INTERVAL		= 5.0
 const BOT_GOAL_REPATH_DIST		= 256.0
 const BOT_PATROL_TIME			= 30.0
@@ -75,6 +81,7 @@ const BOT_RODEO_REACTION_MIN	= 0.5	// time before hopping out to shoot the rider
 const BOT_RODEO_REACTION_MAX	= 1.2
 const BOT_RODEO_SMOKE_GRACE		= 0.7	// ...plus this when a charged electric smoke gets the first try
 const BOT_RODEO_SMOKE_RETRY		= 3.0
+const BOT_RODEO_HOP_GAP			= 8.0	// at least this long between two hops out of the titan
 // A rider on while an enemy titan is on us: hopping out there just hands that titan a pilot on
 // foot. Finish the fight (when winning) or back off out of its sight, then hop out (see UpdateRodeoDefense).
 const BOT_RODEO_FIGHT_DIST		= 3000		// an enemy titan in sight this close is a fight still going on (integer: Get*ArrayEx radius)
@@ -599,6 +606,7 @@ const BOT_FO_KNIFE				= "mp_weapon_throwing_knife"	// Throwing Knife (ordnance):
 const BOT_FO_COVER				= "mp_ability_deployable_cover"	// Deployable Cover (tactical): a bullet-proof dome around where it sticks
 const BOT_FO_HOLOGRAM			= "mp_ability_hologram"			// Hologram (tactical): a fake pilot runs off the way we face, we cloak
 const BOT_FO_MINIGUN			= "mp_titanweapon_minigun"		// AG-8 Thunderbolt (titan): spins up, overheats when the clip runs dry
+const BOT_AS_LEGION_GUN		= "mp_weapon_mega6"				// R1.5Delta AllStar Legion's Predator Cannon (titan): fires only with the sights up
 const BOT_KNIFE_MAX_DIST		= 600.0	// the knife flies straight, but only this far is a sure hit
 const BOT_COVER_ARM_TIME		= 1.0	// the dome comes up this long after the cover sticks (PROXIMITY_MINE_ARMING_DELAY)...
 const BOT_COVER_FIND_TIME		= 3.0	// ...no dome of ours this long after the throw: it didn't go out
@@ -847,6 +855,12 @@ const BOT_TITAN_MELEE_RANGE		= 280.0	// TITAN_AIMASSIST_MELEE_ATTACK_RANGE is 30
 const BOT_PILOT_MELEE_RUSH_DIST	= 250.0	// inside this, stop strafing and close in for the kick
 const BOT_TITAN_MELEE_RUSH_DIST	= 450.0
 const BOT_TITAN_LONG_RANGE_MIN	= 650.0	// a titan gun whose range band starts this far out is long-range (40mm, railgun, charge cannon)
+// Arc Cannon / Railgun charged shots at enemy titans (UpdateTitanChargeFiring)
+const BOT_TITAN_CHARGE_MIN_GOAL	= 0.5		// a shot is charged at least this far (elite titans: always full)
+const BOT_TITAN_CHARGE_MAX_HOLD	= 6.0		// give a charge up after this long (railgun full charge is 3 s, arc cannon 3.7)
+const BOT_TITAN_CHARGE_PAUSE	= 0.2		// between two charged shots
+const BOT_TITAN_ARC_CLOSE_DIST	= 280.0		// an enemy titan closer than this: rapid arc cannon shots (its range band is 300-550)
+const BOT_TITAN_RAIL_CLOSE_DIST	= 675.0		// ...and for the railgun (UpdateAds drops the sights inside BOT_TITAN_MELEE_RUSH_DIST * 1.5)
 const BOT_TITAN_MARKSMAN_WOBBLE	= 0.3	// ...and with one, an elite titan's own movement shakes its aim this much as usual
 const BOT_MELEE_COOLDOWN		= 1.2
 const BOT_MELEE_HIT_DELAY		= 0.15	// into the swing before the hit is checked (see BotMeleeFollowUp)
@@ -1254,6 +1268,19 @@ function main()
 				humanTargetBias = 0.55	// target score scale for human players (lower = picked first)
 			}
 		},
+	]
+
+	// What the bots notice (see UpdateAwareness). One row per lethality level, 0..3, and 4 for captains (elite).
+	// fov: half-angle (deg) of the cone around the view where an enemy is noticed at all; periphery: how quickly
+	// the outer half of it works compared with the center; notice: seconds a full-speed (center of the view,
+	// close, still) enemy takes to be noticed; hearDist: an enemy this close is noticed behind us too, at
+	// hearScale of the speed. Level 3 reacts within a think, and sees almost all around: as deadly as before.
+	file.perception <- [
+		{ fov = 75.0,  periphery = 0.30, notice = 0.80, hearDist = 260.0, hearScale = 0.35 },
+		{ fov = 90.0,  periphery = 0.40, notice = 0.40, hearDist = 320.0, hearScale = 0.45 },
+		{ fov = 110.0, periphery = 0.55, notice = 0.18, hearDist = 400.0, hearScale = 0.6 },
+		{ fov = 135.0, periphery = 0.80, notice = 0.08, hearDist = 500.0, hearScale = 1.0 },
+		{ fov = 150.0, periphery = 0.90, notice = 0.05, hearDist = 600.0, hearScale = 1.0 },	// 4: elite (captains)
 	]
 	// A missing key would throw inside a think stage and silently switch that feature off: catch it here.
 	foreach ( part in [ "pilot", "titan" ] )
@@ -1838,6 +1865,7 @@ function BotThink( bot )
 		nextRodeoDecisionTime = Time() + RandomFloat( 5.0, 15.0 )
 		rideFireToggle = false
 		rodeoStartTime = null
+		nextRodeoHopTime = 0.0		// no hopping out again before this (see UpdateRodeoDefense)
 		rodeoReaction = 0.0
 		rideSince = 0.0			// riding an enemy titan since (0 = not riding)
 		nextRideSwitchTime = 0.0	// on the titan: next time to ask for the primary again...
@@ -1898,6 +1926,8 @@ function BotThink( bot )
 		riderSeenTime = -100.0	// titan: last think an enemy was riding us (see UpdateTitanDash)
 		chargeStart = 0.0		// charge rifle: when the current charge started...
 		chargeClip = -1			// ...and the clip then (a drop = the shot went off)
+		titanCharging = false	// arc cannon / railgun: a charged shot at a titan under way (UpdateTitanChargeFiring)...
+		titanChargeGoal = 1.0	// ...charged this far before it goes
 		smartLocksWanted = -1	// smart pistol: locks to wait for before the next press (-1 = roll again)
 		smartLockedTime = -1.0	// smart pistol: when that many locks were first there
 		smartLockStart = -1.0	// smart pistol: the script lock has been building since then (-1 = not locking)...
@@ -1969,6 +1999,8 @@ function BotThink( bot )
 		routeNoHopSince = 0.0	// on the roof run: at an edge with no landing since (0 = not)
 		routeFallbackUntil = 0.0	// a high route just failed: no new one (nor casual climbs) until then
 		routeHighFails = 0		// high routes this life that failed at the climb
+		aware = {}				// enemy -> { value, time }: how close we are to noticing it (see UpdateAwareness)
+		loggedFOTarget = false	// first Frontier Overhaul drone / gunship target of this life logged
 		lastAttacker = null		// who last hit us, and when (see BotAI_OnPlayerDamaged)
 		lastAttackerTime = -999.0
 		droppedTarget = null	// target we last switched away from, and when (quick reaction going back to it)
@@ -1987,6 +2019,12 @@ function BotThink( bot )
 	ApplyTemperament( brain )
 	if ( lethality.pilot.flankChanceScale != 1.0 )
 		brain.flankChance = ( brain.flankChance * lethality.pilot.flankChanceScale ).tointeger()
+	// A captain plays against the human with what the strategist knows about them (mp/_pilotbots_strategist.nut).
+	if ( IsBotCaptainBrain( bot ) )
+	{
+		try { ApplyCaptainPlan( bot, brain ) }
+		catch ( e ) { BotReportError( bot, "ApplyCaptainPlan", e ) }
+	}
 
 	printt( "BotAI:", bot.GetPlayerName(), "spawned, nav nodes =", NavGetNodeCount(), "lethality =", lethality.level )
 
@@ -2029,6 +2067,28 @@ function BotThinkTick( bot, brain )
 	catch ( e ) { BotReportError( bot, "UpdateCinematicHold", e ) }
 	if ( holding )
 		return
+
+	// Being executed (a titan pulling us out of ours, a neck snap): the animation has us, so no input and no
+	// decisions. The brain kept thinking through it, saw an enemy with the pilot's health low and pressed the
+	// tactical: a Stryder execution ended with the pulled-out pilot using Stim (Hologram with FO).
+	local executed = false
+	try { executed = BotIsBeingExecuted( bot ) }
+	catch ( e ) { BotReportError( bot, "BotIsBeingExecuted", e ) }
+	if ( executed )
+	{
+		if ( !( "pbTestExecuted" in bot.s ) )
+		{
+			bot.s.pbTestExecuted <- true
+			BotTestLog( bot.GetPlayerName() + " is being executed by " + BotTestName( bot.s.meleeExecutionAttacker ) + ": holding still" )
+		}
+		BotSetInput( bot, 0.0, 0.0, brain.pitch.tofloat(), brain.yaw.tofloat(), 0 )
+		return
+	}
+	if ( "pbTestExecuted" in bot.s )
+	{
+		delete bot.s.pbTestExecuted
+		BotTestLog( bot.GetPlayerName() + " execution over, alive " + IsAlive( bot ) + ", invulnerable " + bot.IsInvulnerable() )
+	}
 
 	try { UpdateBoundsWatchdog( bot, brain ) }
 	catch ( e ) { BotReportError( bot, "UpdateBoundsWatchdog", e ) }
@@ -2875,6 +2935,79 @@ function BotReportError( bot, where, e )
 //---------------------------------------------------------
 // Perception
 //---------------------------------------------------------
+// Whether the bot has noticed an enemy it has a line on. Called per think for each enemy in sight (not for
+// riders on our titan, see UpdateRodeoDefense). Noticing builds up: each think in sight adds to the enemy's
+// awareness, faster when it is in the middle of the view, close, running or a titan, slower in the periphery
+// and far away; outside the view cone nothing builds up, except for a close enemy we'd hear. It fades when the
+// enemy is out of sight. Already fighting it, or being shot by it, is immediate. How fast and how wide depends
+// on the lethality level (file.perception).
+function UpdateAwareness( bot, brain, enemy, dist, inTitan, now )
+{
+	if ( enemy == brain.target && now - brain.targetLastSeenTime < BOT_TARGET_MEMORY )
+		return true
+	if ( enemy == brain.lastAttacker && now - brain.lastAttackerTime < BOT_TARGET_ATTACKER_TIME )
+		return true
+
+	local aware = brain.aware
+	local entry
+	if ( enemy in aware )
+	{
+		entry = aware[ enemy ]
+		entry.value = max( 0.0, entry.value - ( now - entry.time ) / BOT_AWARE_FADE_TIME )
+	}
+	else
+	{
+		entry = { value = 0.0, time = now }
+		aware[ enemy ] <- entry
+	}
+	local dt = min( now - entry.time, BOT_THINK_INTERVAL * 3 )	// (a long gap was fading time, not looking time)
+	entry.time = now
+	if ( entry.value >= 1.0 )
+		return true
+
+	// (Clamped: a level without its own row, e.g. a future one, uses the nearest.)
+	local per = file.perception[ BotClamp( brain.lethality.level, 0, file.perception.len() - 1 ) ]
+	local toEnemy = VectorToAngles( enemy.GetWorldSpaceCenter() - bot.EyePosition() )
+	local off = fabs( NormalizeYaw( toEnemy.y - brain.yaw ) )
+	// A titan's sensors cover more than a pilot's eyes.
+	local fov = inTitan ? min( per.fov + 35.0, 180.0 ) : per.fov
+
+	local rate
+	if ( off <= fov * 0.5 )
+		rate = 1.0
+	else if ( off <= fov )
+		rate = 1.0 - ( 1.0 - per.periphery ) * ( off - fov * 0.5 ) / ( fov * 0.5 )
+	else if ( dist < per.hearDist )
+		rate = per.hearScale		// behind us, but close enough to be heard
+	else
+		rate = 0.0
+
+	if ( rate > 0.0 )
+	{
+		if ( dist > BOT_AWARE_FAR_DIST )
+			rate *= BOT_AWARE_FAR_SCALE
+		if ( IsTitanEntity( enemy ) )
+			rate *= BOT_AWARE_TITAN_SCALE
+		else if ( enemy.GetVelocity().Length() > BOT_AWARE_FAST_SPEED )
+			rate *= BOT_AWARE_FAST_SCALE
+		entry.value += dt / per.notice * rate
+	}
+
+	// (Old entries are dropped now and then so the table doesn't keep every enemy ever seen.)
+	if ( aware.len() > 12 )
+	{
+		local stale = []
+		foreach ( key, val in aware )
+		{
+			if ( !IsValid( key ) || now - val.time > 10.0 )
+				stale.append( key )
+		}
+		foreach ( key in stale )
+			delete aware[ key ]
+	}
+	return entry.value >= 1.0
+}
+
 function UpdateTarget( bot, brain )
 {
 	local eye = bot.EyePosition()
@@ -2897,6 +3030,8 @@ function UpdateTarget( bot, brain )
 	// Enemy pilots/titans, plus the enemy team's grunts, spectres and auto-titans.
 	local candidates = GetEnemyNPCs( enemyTeam, eye, BOT_SIGHT_RADIUS )
 	candidates.extend( GetNPCArrayEx( "npc_titan", enemyTeam, eye, BOT_SIGHT_RADIUS ) )
+	try { candidates.extend( GetEnemyExtraTargets( enemyTeam, eye, BOT_SIGHT_RANGE ) ) }
+	catch ( e ) { BotReportError( bot, "GetEnemyExtraTargets", e ) }
 	candidates.extend( GetPlayerArrayOfTeam( enemyTeam ) )
 	foreach ( enemy in candidates )
 	{
@@ -3019,6 +3154,10 @@ function UpdateTarget( bot, brain )
 			}
 		}
 
+		// In line of sight is not the same as noticed: it takes a moment, and the enemy has to be in front of us.
+		if ( !riding && !UpdateAwareness( bot, brain, enemy, dist, inTitan, now ) )
+			continue
+
 		best = enemy
 		bestScore = score
 		bestPoint = seenPoint
@@ -3042,6 +3181,13 @@ function UpdateTarget( bot, brain )
 			}
 			brain.targetAcquiredTime = now
 			brain.reactionTime = RollReactionTime( bot, brain, best ) * ( quick ? BOT_TARGET_REACQUIRE_SCALE : 1.0 )
+			if ( !brain.loggedFOTarget && IsFOAirTarget( best ) )
+			{
+				brain.loggedFOTarget = true
+				if ( "PilotBotsLog" in getroottable() )
+					PilotBotsLog( "BotAI: " + bot.GetPlayerName() + " targets Frontier Overhaul " + ( ( "combatDrone" in best.s ) ? "combat drone" : "gunship" )
+						+ " at " + Distance( bot.GetOrigin(), best.GetOrigin() ).tointeger() + " u" )
+			}
 		}
 		brain.targetAimOffset = bestPoint != null ? bestPoint - best.GetOrigin() : null
 		brain.target = best
@@ -3260,10 +3406,52 @@ function GetEnemyNPCs( enemyTeam, origin, radius )
 	return npcs
 }
 
+// More things to shoot at, for target picking only (UpdateTarget; the grenade and Frontier Defense uses of
+// GetEnemyNPCs are left alone): sentry turrets that can be hurt, and what Frontier Overhaul adds:
+// - combat drones: a prop_dynamic with a fake health pool (s.combatDrone, s.fakeHealth), listed by FO in
+//   level.combatDronesManagedEntArrayID. Its gun is an invulnerable turret: the drone is what's shot.
+// - gunships: an npc_dropship marked s.dogfighter (its guns are invulnerable turrets too).
+// FO's NPC pilots are npc_soldier and its NPC titans npc_titan, already in the candidates.
+function GetEnemyExtraTargets( enemyTeam, origin, range )
+{
+	local radius = range.tointeger()
+	local targets = []
+	foreach ( turret in GetNPCArrayEx( "npc_turret_sentry", enemyTeam, origin, radius ) )
+	{
+		if ( !turret.IsInvulnerable() )
+			targets.append( turret )
+	}
+	foreach ( ship in GetNPCArrayEx( "npc_dropship", enemyTeam, origin, radius ) )
+	{
+		if ( ( "dogfighter" in ship.s ) && !ship.IsInvulnerable() )
+			targets.append( ship )
+	}
+	if ( "combatDronesManagedEntArrayID" in level )
+	{
+		foreach ( drone in GetScriptManagedEntArray( level.combatDronesManagedEntArrayID ) )
+		{
+			if ( !IsValid( drone ) || drone.GetTeam() != enemyTeam || !( "fakeHealth" in drone.s ) || drone.s.fakeHealth <= 0 )
+				continue
+			if ( Distance( origin, drone.GetOrigin() ) < range )
+				targets.append( drone )
+		}
+	}
+	return targets
+}
+
+// A Frontier Overhaul combat drone or gunship (see GetEnemyExtraTargets).
+function IsFOAirTarget( ent )
+{
+	return IsValid( ent ) && ( ( "combatDrone" in ent.s ) || ( "dogfighter" in ent.s ) )
+}
+
 // False for a cloaked enemy the bot can't make out: past BOT_CLOAK_SPOT_DIST (less from a titan),
 // farther when it's moving fast or has just shot us. Uncloaked enemies are always true.
 function CanSpotCloaked( bot, brain, enemy, dist, inTitan )
 {
+	// (A Frontier Overhaul drone is a prop: it has no cloak, nor the function to ask.)
+	if ( !enemy.IsPlayer() && !enemy.IsNPC() )
+		return true
 	if ( IsTitanEntity( enemy ) || !IsCloaked( enemy ) )
 		return true
 	local spot = inTitan ? BOT_CLOAK_SPOT_DIST_TITAN : BOT_CLOAK_SPOT_DIST
@@ -3453,6 +3641,21 @@ function UpdateTitanDecisions( bot, brain, isTitan, hasVisibleTarget )
 		// (Never the titan we're being spawned into: see the wait at the top of BotThink.)
 		if ( bot.isSpawning == petTitan )
 			return
+		// Not in the middle of another synced action (a rodeo mount, an execution, a hack) or attached to
+		// something: the human use button can't start an embark then either, and calling it from there
+		// broke the embark half-way (context action already set, the titan's soul gone) and left the bot stuck.
+		if ( bot.ContextAction_IsActive() || bot.ContextAction_IsBusy() || IsValid( bot.GetParent() ) )
+		{
+			if ( Distance( bot.GetOrigin(), petTitan.GetOrigin() ) < BOT_EMBARK_DIST )
+				BotTestLog( bot.GetPlayerName() + " next to its titan but busy (context action " + bot.ContextAction_IsActive()
+					+ ", busy " + bot.ContextAction_IsBusy() + ", parent " + BotTestName( bot.GetParent() ) + "): no embark" )
+			return
+		}
+		if ( brain.rodeoTarget == petTitan )
+		{
+			brain.rodeoTarget = null
+			brain.rodeoFriendly = false
+		}
 		if ( !enemyRider && brain.footTask == null && Distance( bot.GetOrigin(), petTitan.GetOrigin() ) < BOT_EMBARK_DIST && PlayerCanEmbarkTitan( bot, petTitan ) )
 			PlayerLungesToEmbark( bot, petTitan )
 		return
@@ -3473,6 +3676,12 @@ function UpdateTitanDecisions( bot, brain, isTitan, hasVisibleTarget )
 		brain.titanHoldForEnemy = RandomInt( 4 ) == 0
 		brain.titanReadySince = now
 		brain.nextTitanBalanceCheck = 0.0
+		// A captain drops its titan as soon as it has one (no waiting, no saving it; see BotCaptainThread).
+		if ( IsBotCaptainBrain( bot ) )
+		{
+			brain.titanCallAt = now
+			brain.titanHoldForEnemy = false
+		}
 	}
 
 	// Team balance: a team with fewer titans out than the other calls its own in straight away (no
@@ -3490,7 +3699,7 @@ function UpdateTitanDecisions( bot, brain, isTitan, hasVisibleTarget )
 		if ( brain.titanCallAt > now + BOT_TITAN_CALL_RETRY )
 			brain.titanCallAt = now
 	}
-	else if ( brain.titanLead >= BOT_TITAN_LEAD_HOLD && now - brain.titanReadySince < BOT_TITAN_LEAD_HOLD_MAX )
+	else if ( brain.titanLead >= BOT_TITAN_LEAD_HOLD && now - brain.titanReadySince < BOT_TITAN_LEAD_HOLD_MAX && !IsBotCaptainBrain( bot ) )
 		return
 
 	if ( now < brain.titanCallAt )
@@ -3657,6 +3866,19 @@ function UpdateRodeoDefense( bot, brain )
 	if ( Riff_TitanExitIsDisabled() )
 		return
 
+	// A captain never leaves its titan for a rider: electric smoke (above) is its only answer, and the fight goes on.
+	if ( IsBotCaptainBrain( bot ) )
+	{
+		if ( !( "rodeoStayLogged" in brain ) || !brain.rodeoStayLogged )
+		{
+			brain.rodeoStayLogged <- true
+			printt( "BotAI:", bot.GetPlayerName(), "is a captain: rider on, staying in the titan" )
+			if ( "PilotBotsLog" in getroottable() )
+				PilotBotsLog( "BotAI: captain " + bot.GetPlayerName() + " has a rider on, staying in the titan" )
+		}
+		return
+	}
+
 	// Still fighting an enemy titan: hopping out now leaves our pilot on foot in front of it. Win
 	// the fight first, or (losing it) back off out of its sight, and only then hop out.
 	local fightTitan = FindRodeoFightTitan( bot, brain )
@@ -3680,9 +3902,14 @@ function UpdateRodeoDefense( bot, brain )
 	}
 
 	// Same as the TitanDisembark client command (which isn't globalized), minus the HUD callback.
+	// Once per BOT_RODEO_HOP_GAP: a hop out that went wrong (the game failed to make the titan, and we are
+	// still in it with the rider on) must not be retried every think. That loop spawned titans until the game crashed.
+	if ( now < brain.nextRodeoHopTime )
+		return
 	if ( PlayerCanDisembarkTitan( bot ) )
 	{
 		brain.rodeoStartTime = null
+		brain.nextRodeoHopTime = now + BOT_RODEO_HOP_GAP
 		printt( "BotAI:", bot.GetPlayerName(), "hopping out to shoot the rider" )
 		bot.CockpitStartDisembark()
 		thread PlayerDisembarksTitan( bot )
@@ -3819,9 +4046,13 @@ function TryFriendlyRide( bot, brain )
 
 	local origin = bot.GetOrigin()
 	local eye = bot.EyePosition()
+	// Never our own titan: we get in that one (UpdateTitanDecisions). Climbing on it started the rodeo
+	// mount while the embark lunge went for the same titan; the embark failed half-way ("Already in the
+	// middle of a context action") and the bot was stuck on the hull until it died.
+	local petTitan = bot.GetPetTitan()
 	foreach ( titan in GetTitansOfTeam( bot.GetTeam(), origin, BOT_RIDE_DIST ) )
 	{
-		if ( !IsAlive( titan ) || !IsValidTitanRodeoTarget( bot, titan ) || !CanSee( bot, eye, titan ) )
+		if ( titan == petTitan || !IsAlive( titan ) || !IsValidTitanRodeoTarget( bot, titan ) || !CanSee( bot, eye, titan ) )
 			continue
 		local doomed = false
 		try { doomed = titan.GetDoomedState() }
@@ -4207,6 +4438,39 @@ function CapturePointNeedsUs( bot, point )
 function IsBotCaptainBrain( bot )
 {
 	return "botCaptain" in bot.s
+}
+
+// The strategist's plan for a captain, applied once per life: its temperament (with what comes with it,
+// see ApplyTemperament), fighting range and flank chance. Any choice the plan leaves null stays the bot's own.
+function ApplyCaptainPlan( bot, brain )
+{
+	local log = ( "PilotBotsLog" in getroottable() )
+	if ( !( "PilotBots_CaptainPlan" in getroottable() ) )
+	{
+		if ( log )
+			PilotBotsLog( "captain " + bot.GetPlayerName() + ": no strategist (learning off), plays without memory" )
+		return
+	}
+	local plan = PilotBots_CaptainPlan( bot )
+	if ( plan == null )
+	{
+		if ( log )
+			PilotBotsLog( "captain " + bot.GetPlayerName() + ": no enemy human, plays without memory" )
+		return
+	}
+	local before = brain.temperament + ", range x" + brain.rangeFactor + ", flank " + brain.flankChance
+	if ( plan.temperament != null && plan.temperament != brain.temperament )
+	{
+		brain.temperament = plan.temperament
+		ApplyTemperament( brain )
+	}
+	if ( plan.rangeFactor != null )
+		brain.rangeFactor = plan.rangeFactor
+	if ( plan.flankChance != null )
+		brain.flankChance = plan.flankChance
+	if ( log )
+		PilotBotsLog( "captain " + bot.GetPlayerName() + " spawned with the memory of " + plan.name + ": now "
+			+ brain.temperament + ", range x" + brain.rangeFactor + ", flank " + brain.flankChance + " (was " + before + ")" )
 }
 
 // Titan side of UpdateOnFootTask. True when the bot started getting out.
@@ -5244,6 +5508,16 @@ function ChooseGoal( bot, brain, isTitan )
 				brain.prey = null
 			}
 		}
+	}
+
+	// A captain with no lead: where the player it hunts likes to be (see PilotBots_CaptainHuntGoal), not a roam.
+	if ( IsBotCaptainBrain( bot ) && ( "PilotBots_CaptainHuntGoal" in getroottable() ) )
+	{
+		local hunt = null
+		try { hunt = PilotBots_CaptainHuntGoal( bot ) }
+		catch ( e ) { BotReportError( bot, "PilotBots_CaptainHuntGoal", e ) }
+		if ( hunt != null )
+			return BOT_UTILITY_ROUTES && !isTitan ? GetRouteGoal( bot, brain, hunt, "hunt", hunt ) : hunt
 	}
 
 	// No leads: roam the map, and fight whoever turns up.
@@ -11973,6 +12247,14 @@ function UpdateFiring( bot, brain, canShoot )
 	if ( fireMode == "sniper" && !inTitan )
 		return UpdateSniperFiring( bot, brain, weapon, targetDist, now )
 
+	// Arc Cannon / Railgun at an enemy titan: charged shots (null: fire as usual).
+	if ( inTitan && IsValid( weapon ) )
+	{
+		local charged = UpdateTitanChargeFiring( bot, brain, weapon, onTarget, targetDist, now )
+		if ( charged != null )
+			return charged
+	}
+
 	if ( !onTarget )
 	{
 		brain.firing = false
@@ -12026,6 +12308,89 @@ function UpdateFiring( bot, brain, canShoot )
 		return brain.triggerPulse ? BOT_IN_ATTACK : 0
 	}
 	return BOT_IN_ATTACK
+}
+
+// Titan charge guns against an enemy titan. Both were fired like any titan gun (press, release, press...), so
+// every shot went out uncharged, even at a titan that out-gunned us.
+//   Arc Cannon: charges while the trigger is held and fires on release (at full charge it fires by itself,
+//   charge_end_forces_fire). Held until the charge goal, then let go.
+//   Railgun: charges while in the sights (charge_is_triggered_by_ADS; UpdateAds holds them from
+//   BOT_TITAN_RAIL_CLOSE_DIST out) and fires on the trigger: one press once at the charge goal.
+// The goal is a full charge for elite titans, else 50 to 100% per shot. Pilots, grunts and a titan up close get
+// the usual rapid fire (returns null then); a titan rushing in mid-charge gets what has charged so far.
+function UpdateTitanChargeFiring( bot, brain, weapon, onTarget, targetDist, now )
+{
+	local weaponClass = BotWeaponClass( weapon )
+	local arc = weaponClass == "mp_titanweapon_arc_cannon"
+	local rail = weaponClass == "mp_titanweapon_sniper"
+	if ( !arc && !rail )
+	{
+		brain.titanCharging = false
+		return null
+	}
+	local closeDist = arc ? BOT_TITAN_ARC_CLOSE_DIST : BOT_TITAN_RAIL_CLOSE_DIST
+	// (A railgun out of the sights doesn't charge at all: no ADS bit found, or UpdateAds let go.)
+	local chargeIt = IsTitanEntity( brain.target ) && targetDist > closeDist && ( arc || brain.wantAds )
+	if ( !chargeIt )
+	{
+		if ( !brain.titanCharging )
+			return null
+		// Was charging: let go (the arc cannon fires what it has), then rapid fire from the next tick.
+		BotTestLog( bot.GetPlayerName() + " " + weaponClass + " stops charging (target " + BotTestName( brain.target ) + format( " at %.0f): rapid fire", targetDist ) )
+		brain.titanCharging = false
+		brain.firing = false
+		return 0
+	}
+
+	local frac = 0.0
+	try { frac = weapon.GetWeaponChargeFraction() }
+	catch ( e ) {}
+	if ( !brain.titanCharging )
+	{
+		if ( now < brain.nextFireToggle )
+			return 0
+		brain.titanCharging = true
+		brain.firing = false
+		brain.chargeStart = now
+		brain.chargeClip = weapon.GetWeaponPrimaryClipCount()
+		brain.titanChargeGoal = brain.lethality.level >= 3 ? 1.0 : RandomFloat( BOT_TITAN_CHARGE_MIN_GOAL, 1.0 )
+	}
+
+	// The shot went off: the clip dropped, or (railgun, after our press) the charge started over.
+	local fired = weapon.GetWeaponPrimaryClipCount() < brain.chargeClip || ( rail && brain.firing && frac < 0.05 )
+	if ( fired || now - brain.chargeStart > BOT_TITAN_CHARGE_MAX_HOLD )
+	{
+		BotTestLog( bot.GetPlayerName() + " " + weaponClass + ( fired ? " shot went off" : " gave the charge up" )
+			+ format( " after %.1f s (goal %.0f%%, charge now %.0f%%)", now - brain.chargeStart, brain.titanChargeGoal * 100.0, frac * 100.0 ) )
+		brain.titanCharging = false
+		brain.firing = false
+		brain.nextFireToggle = now + BOT_TITAN_CHARGE_PAUSE
+		return 0
+	}
+
+	local ready = frac >= brain.titanChargeGoal - 0.01
+	if ( arc )
+	{
+		if ( ready && onTarget )
+		{
+			BotTestLog( bot.GetPlayerName() + " arc cannon released at " + BotTestName( brain.target )
+				+ format( " %.0f away, charge %.0f%% (goal %.0f%%)", targetDist, frac * 100.0, brain.titanChargeGoal * 100.0 ) )
+			brain.titanCharging = false
+			brain.nextFireToggle = now + BOT_TITAN_CHARGE_PAUSE
+			return 0
+		}
+		return BOT_IN_ATTACK
+	}
+	// Railgun: the press, held until the shot is seen (semi-auto: holding doesn't fire again).
+	if ( brain.firing || ( ready && onTarget ) )
+	{
+		if ( !brain.firing )
+			BotTestLog( bot.GetPlayerName() + " railgun fires at " + BotTestName( brain.target )
+				+ format( " %.0f away, charge %.0f%% (goal %.0f%%)", targetDist, frac * 100.0, brain.titanChargeGoal * 100.0 ) )
+		brain.firing = true
+		return BOT_IN_ATTACK
+	}
+	return 0
 }
 
 // Kraber: scoped in, then one press once the aim has settled near where AimAtTarget wants it (the
@@ -12746,7 +13111,8 @@ function UpdateAds( bot, brain, isTitan, hasVisibleTarget )
 
 	// The Archer locks on (or guides its missile) only through the sights, at any range.
 	local fireMode = GetWeaponFireMode( weapon )
-	local needsAds = !isTitan && ( fireMode == "lock" || fireMode == "guided" || fireMode == "sniper" )
+	// AllStar's Legion: the Predator Cannon fires nothing from the hip (its script drops the shot), so its sights stay up at any range.
+	local needsAds = ( !isTitan && ( fireMode == "lock" || fireMode == "guided" || fireMode == "sniper" ) ) || weaponClass == BOT_AS_LEGION_GUN
 	local dist = Distance( bot.GetOrigin(), brain.target.GetOrigin() )
 	local tooClose = dist < ( isTitan ? BOT_TITAN_MELEE_RUSH_DIST * 1.5 : BOT_ADS_MIN_DIST )
 	if ( ( tooClose && !needsAds ) || Time() - brain.targetAcquiredTime < brain.skill.reaction * 0.5
@@ -12960,6 +13326,44 @@ function IsSuicideSpectreNear( bot, radius )
 function IsRodeoing( ent )
 {
 	return ent.IsPlayer() && !ent.IsTitan() && IsValid( ent.GetTitanSoulBeingRodeoed() )
+}
+
+// Diagnostics for in-game tests: written to pilotbots.log only (not the console), and only while
+// ::PilotBotsTestLog is true (a test script sets it; the release never does). Lines start with "PBTEST:".
+function BotTestLog( text )
+{
+	if ( !( "PilotBotsTestLog" in getroottable() ) || !::PilotBotsTestLog )
+		return
+	if ( "PilotBotsLog" in getroottable() )
+		PilotBotsLog( "PBTEST: " + text )
+}
+
+function BotTestName( ent )
+{
+	if ( !IsValid( ent ) )
+		return "null"
+	return ent.IsPlayer() ? ent.GetPlayerName() + ( ent.IsTitan() ? "(titan)" : "(pilot)" ) : ent.GetClassname()
+}
+
+// The victim of a melee execution: R1Delta marks it with s.meleeExecutionAttacker for the length of the animation
+// (_melee_titan.nut, _melee_shared.nut). It counts while the attacker is alive and still in the animation, or
+// while we're still attached to it.
+// A mark left behind is cleared here. MeleeThread_TitanRipsPilot (the Stryder / Atlas execution of a player's
+// titan) calls PlayerMelee_ExecutionEndTarget on the pilot in its OnThreadEnd, but started target mode on the
+// temporary NPC titan: that call fails ("Not currently in melee execution target mode") and the rest of OnThreadEnd
+// never runs, so the pilot kept the mark and stayed invulnerable.
+function BotIsBeingExecuted( bot )
+{
+	if ( !( "meleeExecutionAttacker" in bot.s ) )
+		return false
+	local attacker = bot.s.meleeExecutionAttacker
+	if ( IsValid( attacker ) && IsAlive( attacker ) && ( attacker.ContextAction_IsActive() || IsValid( bot.GetParent() ) ) )
+		return true
+	delete bot.s.meleeExecutionAttacker
+	if ( IsAlive( bot ) )
+		bot.ClearInvulnerable()
+	printt( "BotAI:", bot.GetPlayerName(), "cleared an execution mark left behind" )
+	return false
 }
 
 // An enemy titan within dist of pos, from the pilot's titan scan (brain.titanEnemies: every
@@ -13624,24 +14028,13 @@ function GetSmartAmmoLockCount( weapon )
 	return locks
 }
 
-// Lock-on ordnance (Multi-Target Missiles, Slaved Warheads) only goes at what the weapon itself can
-// lock: titans, and grunts/spectres when its settings allow them. Never pilots on foot (the locks are
-// set from script, so nothing else stops it; GetSmartAmmoMaxLocks falls back to 3 for any player).
+// Lock-on ordnance (Multi-Target Missiles, Slaved Warheads) is anti-titan: only ever at titans. The locks
+// are set from script, so nothing else stops it. Grunts and spectres used to pass whenever the weapon's
+// smart_ammo_target_max_locks_soldier/_spectre read as one or more, and FO's and AllStar's weapon files
+// leave those keys out, so the default let titans spend their missiles on infantry.
 function CanTitanOrdnanceLock( weapon, target )
 {
-	if ( IsTitanEntity( target ) )
-		return true
-	if ( target.IsPlayer() )
-		return false
-	local key = target.GetClassname() == "npc_spectre" ? "smart_ammo_target_max_locks_spectre" : "smart_ammo_target_max_locks_soldier"
-	local locks = null
-	try { locks = weapon.GetWeaponModSetting( key ) }
-	catch ( e ) {}
-	if ( locks == null || locks < 1 )
-		return false
-	try { locks = SmartAmmo_GetTargetMaxLocks( weapon, target ) }
-	catch ( e ) {}
-	return locks != null && locks >= 1
+	return IsTitanEntity( target )
 }
 
 // Titans always get the ordnance; grunts/spectres when bunched up; pilots often. The pilot roll is
@@ -13857,6 +14250,7 @@ function UpdateTitanOrdnance( bot, brain, hasVisibleTarget )
 			return 0
 	}
 
+	BotTestLog( bot.GetPlayerName() + " titan ordnance " + weapon.GetWeaponClassName() + " (" + mode + ") at " + BotTestName( target ) )
 	brain.ordnanceMode = mode
 	brain.ordnanceHoldStart = now
 	brain.ordnanceHoldUntil = now + ( mode == "charge" ? BOT_TITAN_ORDNANCE_LOCK_MAX : BOT_TITAN_ORDNANCE_TAP_HOLD )
@@ -13893,6 +14287,17 @@ function KeepTitanOrdnanceLock( bot, brain )
 	if ( !weapon.SmartAmmo_IsEnabled() )
 		weapon.SmartAmmo_Enable()
 	weapon.SmartAmmo_SetTarget( target, brain.ordnanceLocks )
+	// The weapon's own search (smart_ammo_search_players / _npcs) can add pilots and grunts in view to the
+	// volley while it's held: only titans keep a lock (see CanTitanOrdnanceLock).
+	try
+	{
+		foreach ( lock in weapon.SmartAmmo_GetTargets() )
+		{
+			if ( lock.fraction > 0.0 && IsValid( lock.entity ) && lock.entity != target && !IsTitanEntity( lock.entity ) )
+				weapon.SmartAmmo_SetTarget( lock.entity, 0.0 )
+		}
+	}
+	catch ( e ) {}
 }
 
 // Satchels only go off on the clacker: once an enemy is on top of one of ours (and we're clear of
@@ -14256,8 +14661,26 @@ function UpdateMelee( bot, brain, isTitan, hasVisibleTarget )
 		return
 
 	brain.nextMeleeTime = Time() + ( swat ? BOT_SWAT_COOLDOWN : BOT_MELEE_COOLDOWN )
+	BotMeleeSnapAim( bot, brain, target )
+	if ( isTitan )
+		BotTestLog( bot.GetPlayerName() + " titan punch at " + BotTestName( target ) + format( ", height %+.0f, pitch %.0f",
+			target.GetWorldSpaceCenter().z - bot.EyePosition().z, brain.pitch ) )
 	CodeCallback_OnMeleePressed( bot )
-	thread BotMeleeFollowUp( bot, brain )
+	thread BotMeleeFollowUp( bot, brain, target )
+}
+
+// The swing hits what a short trace along the view finds (PlayerMelee_AttackTrace). A human's view is
+// pulled onto the target by the client's melee aim assist (PlayerMelee_SetAimAssistTarget, client only);
+// a bot has no client, and its pitch (aim error, smoothing) is rarely right on, so a titan punched only
+// what stood level with it: never a pilot above or below. The view goes straight at the target instead.
+function BotMeleeSnapAim( bot, brain, target )
+{
+	if ( !IsValid( target ) || !IsAlive( target ) )
+		return
+	local angles = VectorToAngles( target.GetWorldSpaceCenter() - bot.EyePosition() )
+	brain.yaw = NormalizeYaw( angles.y )
+	brain.pitch = BotClamp( NormalizeYaw( angles.x ), -89.0, 89.0 )
+	bot.SnapEyeAngles( Vector( brain.pitch, brain.yaw, 0 ) )
 }
 
 // The hit of a kick/punch is applied from an animation event of the first-person melee anim
@@ -14265,7 +14688,7 @@ function UpdateMelee( bot, brain, isTitan, hasVisibleTarget )
 // never connects, and the bot swings again forever at point blank. Fire the same callback
 // during the swing (it's a no-op once something was hit), and if swings still keep missing,
 // stop meleeing for a while and go back to shooting.
-function BotMeleeFollowUp( bot, brain )
+function BotMeleeFollowUp( bot, brain, target )
 {
 	bot.EndSignal( "OnDeath" )
 	bot.EndSignal( "OnDestroy" )
@@ -14292,7 +14715,10 @@ function BotMeleeFollowUp( bot, brain )
 			break
 		}
 		if ( !IsValid( bot.PlayerMelee_GetAttackHitEntity() ) )
+		{
+			BotMeleeSnapAim( bot, brain, target )
 			CodeCallback_OnMeleeAttackAnimEvent( bot )
+		}
 		if ( IsValid( bot.PlayerMelee_GetAttackHitEntity() ) )
 		{
 			connected = true
@@ -14301,6 +14727,8 @@ function BotMeleeFollowUp( bot, brain )
 		wait 0.05
 	}
 
+	if ( bot.IsTitan() )
+		BotTestLog( bot.GetPlayerName() + " titan punch " + ( connected ? "connected" : "missed" ) + " (" + BotTestName( target ) + ")" )
 	if ( connected )
 	{
 		brain.meleeMisses = 0

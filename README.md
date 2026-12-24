@@ -7,7 +7,7 @@ The bots run, jump, wallrun, call in and pilot titans and fight using real playe
 
 ## Installation
 
-Requires **R1Delta 5.1.2**.
+Requires **R1Delta 5.1.3**.
 
 1. Download `PilotBots_R1Delta_Setup_<version>.exe` from [Releases](../../releases).
 2. Close the game and the R1Delta launcher.
@@ -30,9 +30,12 @@ The installer is available in English, Portuguese, Russian and Chinese.
   adds one import entry (`pilotbots.dll!PilotBots_Init`) so Windows loads `pilotbots.dll` along with it.
 - **Scripts**: the bot brain (`mp/_pilotbots_ai.nut`, `mp/_pilotbots_botmanager.nut`), loaded by R1Delta autorun scripts
   (`autorun/sv_pilotbots*.nut`) that hook into the match without editing the game's own scripts.
+- **Learning**: what bots learn about each map and each player (`mp/_pilotbots_learning.nut`, used by captains through
+  `mp/_pilotbots_strategist.nut`) is kept in `%LOCALAPPDATA%\PilotBots\learning`. Uninstalling leaves it there; delete
+  the folder to reset it.
 - **Frontier Overhaul and R1.5Delta AllStar**: both addons replace whole game script files. AllStar's copies predate
-  R1Delta 5.1.2, and the two addons replace 25 of the same files, so neither runs as released next to the other. When
-  they are installed, the installer adds `PilotBots.Compat_AllStar` (AllStar's changes carried over to R1Delta 5.1.2)
+  R1Delta 5.1.3, and the two addons replace 25 of the same files, so neither runs as released next to the other. When
+  they are installed, the installer adds `PilotBots.Compat_AllStar` (AllStar's changes carried over to R1Delta 5.1.3)
   and `PilotBots.Compat_FO_AllStar` (the files both replace, merged) at the top of `r1\addonlist.txt`, where they take
   priority. They are only added for the exact FO and AllStar files they were built from (checked by SHA-1); with
   other versions the installer says so and installs Pilot Bots alone.
@@ -44,11 +47,98 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
 
 - Works when hosting from the game client (listen server). It has no effect on the dedicated server (`R1Delta_DS.exe`).
 - A few official files are still replaced (`_death_package.nut`, `_simulation.nut`, `mp_switchback.nut`,
-  `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), based on R1Delta 5.1.2. If a new R1Delta
+  `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), based on R1Delta 5.1.3. If a new R1Delta
   version changes those same files, its changes are overwritten until the mod is updated. The installer warns
-  when installing into a version other than 5.1.2, and leaves the Frontier Overhaul / AllStar compatibility out.
+  when installing into a version other than 5.1.3, and leaves the Frontier Overhaul / AllStar compatibility out.
 
 ## Changelog
+
+### 3.1.0
+
+**Requires R1Delta 5.1.3.** The R1Delta update removes the mod (it replaces the client folder): run the installer again.
+
+#### New
+
+- **Bots react to what they see:** a bot only goes after an enemy it has noticed. An enemy in its field of view is
+  noticed after a short moment, sooner when it is close, moving fast or in a titan. An enemy close behind the bot is
+  heard, and one that shoots it is known at once. An enemy that goes out of sight fades from its mind after about two
+  seconds. Lethality sets how wide bots see and how fast they notice: from 75° and slow at the lowest level to 135° and
+  almost at once at the highest, so high lethality bots are as hard as before. Captains see wider still (150°).
+- **Bots learn from every match:** a second "brain" watches each match. It records where players are seen, die and get
+  kills on each map, and how each player plays: how often they stand still or wallrun and fly, at what range they win and
+  lose fights, which weapons kill them, and how their matches end. It is saved every 2 minutes and at the end of the match
+  to `%LOCALAPPDATA%\PilotBots\learning`, outside the game and install folders, so it is kept through Pilot Bots
+  updates, reinstalls and R1Delta updates. Older matches count a little less after each new one. Delete that folder to
+  start over.
+- **Captains use what was learned:** a captain that comes in against a player it knows adapts to that player. A player
+  who stays still gets flanked, a very mobile player faces a more careful captain, and anyone else gets pushed. The
+  captain keeps to the range where that player wins the fewest fights, and hunts where that player was seen during this
+  match and earlier ones. What it learned is written to `pilotbots.log`, not shown in game.
+- **Captains call in a new titan:** a captain that survives 15 seconds after losing its titan calls in a new one right
+  away. It also drops its first titan as soon as it is ready.
+- **Captains stay in their titan when rodeoed:** a rider no longer makes a captain hop out. It answers with electric
+  smoke and keeps fighting.
+- **Captain announcements:** a captain's entrance now uses the game's own announcement banner: **ENEMY CAPTAIN** in red
+  or **ALLIED CAPTAIN** in gold, "<name> has entered the battle" under it, a sound, and a red flash when it is an enemy.
+  The same banner says when an enemy captain calls in a new titan, and when a captain goes down (**ENEMY CAPTAIN DOWN**
+  in gold, **ALLIED CAPTAIN DOWN** in red). It is translated into all 11 menu languages. The banner shows in the host's
+  game. Players who joined see the same message as plain text.
+- **Bots fight Frontier Overhaul's air units:** pilot bots now shoot FO's combat drones and gunships.
+- **Fewer dropped weapons lying around:** every 25 seconds, when more than 12 dropped weapons are on the map, the ones
+  farthest from the players are removed, never one within about 15 meters of a player. A match full of bots leaves
+  dozens of weapons on the ground, and fewer of them means a smoother game. Adapted from the PerformanceOptimizer of
+  [JeanCristianbr's r1delta-offline-pilot-bots](https://github.com/JeanCristianbr/r1delta-offline-pilot-bots).
+- **More in `pilotbots.log`:** the learning (loaded and saved), each captain's plan, the weapon cleanup and the captains'
+  kills, for bug reports.
+
+#### Compatibility
+
+- **R1Delta 5.1.3:** checked against the new client (the game binaries Pilot Bots hooks did not change); the Frontier
+  Overhaul / AllStar compatibility now carries 5.1.3's change to `_pdef.nut`.
+- **Latest R1.5Delta AllStar:** the compatibility addons now target AllStar's update of December 19, 2026 (campaign
+  pilot skins, which replace `_utility.nut` and `mp/class_wallrun.nut`, merged with Frontier Overhaul's version of the
+  latter). Older AllStar builds are no longer covered: update AllStar.
+- **Latest Frontier Overhaul:** the FO + AllStar compatibility now targets Frontier Overhaul's "1.0 pre-release" of
+  December 19, 2026, which moved its item descriptions into `_consts.nut` and no longer replaces `_settings.nut` or
+  `delta_english.txt`. Older FO builds are no longer covered: update FO. FO is recognized whether its files have
+  Windows or Unix line endings (two FO files end without a line break, and the Windows copy didn't match before).
+
+#### Hotfixes
+
+- **Bots not joining the match:** in some game sessions, depending on where Windows loaded the game's server code,
+  `pilotbots.dll` found no free memory close enough to install the hook that puts bots on a team, and no bot joined
+  (`hook ChangeTeam: FAILED (9)` in the log). It now looks for that memory much farther away.
+- **Crash with an Ion carrying Frontier Overhaul's shoulder turret:** AllStar's Ion kit swaps the ordnance, and for an
+  ordnance it doesn't know (FO's shoulder turret) it picked the Vortex Shield, which the Ion already had as its tactical.
+  The game refused the same weapon twice, so the titan was only half made. A bot hopping out of such a titan to shoot a
+  rider got a broken titan each time and tried again and again, until the map filled with titans and the game crashed.
+  The ordnance now never repeats the tactical (another rocket weapon takes its place), and a bot hops out of its titan
+  at most once every 8 seconds.
+- **Northstar's hover:** AllStar's hover restarted itself every 0.05 seconds instead of looping, so it piled up for as
+  long as it was held, and threw "Attempted to call GetWeaponOwner on invalid entity" once the titan was gone. It now
+  loops, stops cleanly and starts again on the next hover.
+- **Dead bots dissolve again on War Games and the training map:** they were left out of the hologram dissolve because
+  it killed them again right after they respawned. Their respawn now waits for the dissolve to finish.
+- **No more stuck bots on an allied titan's hull:** a bot running away could climb onto its own titan while also
+  trying to get into it; the two animations clashed ("Already in the middle of a context action") and the bot stayed
+  stuck until it died. Bots no longer ride their own titan, and never start getting in during another animation.
+- **Bots being executed stay still:** a pilot pulled out of its titan by a Stryder execution kept fighting during the
+  animation and used Stim (Hologram with Frontier Overhaul). Bots now do nothing while executed, and clear what R1Delta
+  leaves behind when that execution's script error ("Not currently in melee execution target mode") cuts its cleanup
+  short, which also left the pilot invulnerable.
+- **Titan punches reach up and down:** bots aim the punch straight at the target, as the game's melee aim assist does
+  for players. Before, titans only hit what stood level with them.
+- **Multi-Target Missiles and Slaved Warheads only at titans:** titans no longer spend their lock-on ordnance on pilots
+  and infantry.
+- **Charged Arc Cannon and Railgun shots against titans:** at an enemy titan, bots charge the Arc Cannon (hold) and
+  the Railgun (in the sights) to at least half, elite titans fully, before firing. Against pilots and infantry, and
+  against a titan up close, they still fire quickly.
+- **Russian menu:** the bot difficulty label is shorter, so it no longer covers the selected level.
+
+#### Known issues
+
+- Frontier Overhaul's Bocek bow sometimes throws a script error when a bot fires it (`Called FireWeaponBolt() with
+  clientPredicted = true when not in predictable code`). The error is in FO's bow script, and the match goes on.
 
 ### 3.0.1
 
@@ -60,6 +150,18 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
   Pilot Bots turns them on or off in `r1\addonlist.txt` depending on which of those addons are there, enabled and in
   the supported version. Installing FO or AllStar after Pilot Bots, or turning them on or off in the addon menu, no
   longer needs the installer to be run again.
+- **Latest R1.5Delta AllStar:** the compatibility addons now target AllStar's "R1.5 Alpha" update (December 17,
+  2026), including its new R1.5 Campaign mode and playlist. Older AllStar builds are no longer covered: update
+  AllStar. AllStar is recognized whether it was downloaded as a GitHub ZIP or cloned with git (line endings are
+  ignored when checking its version).
+- **AllStar fixes in the compatibility addon:** the lobby no longer fails with "Failed to CreateScriptInstance" (an
+  AllStar playlist icon missing from its release); titans get their core again (a titan loadout error stopped the
+  weapon setup first); cores that swap a weapon give the right one back per titan, also after a melee execution
+  during the core or with the Charge Cannon in both slots of an Ion; Northstar's hover no longer throws a damage
+  error on every hit.
+- **Bots fire Legion's Predator Cannon:** it only fires with the sights up, so bots now aim down sights with it.
+- **Bots no longer spawn outside the map on small maps:** with every spawn point in enemy sight (Box), a bot came
+  back where it died. Bots now take the best free spawn point at once.
 
 ### 3.0.0
 
@@ -309,7 +411,7 @@ The version lives in `installer/PilotBots.iss` (`AppVer`) and `native/src/versio
 Bots pilotos controlados por script para partidas privadas no [R1Delta](https://github.com/r1delta/r1delta) (Titanfall 1).
 Os bots correm, pulam, fazem wallrun, chamam e pilotam titãs e lutam usando a física real de jogador.
 
-**Instalação:** requer o **R1Delta 5.1.2**. Baixe `PilotBots_R1Delta_Setup_<versão>.exe` em [Releases](../../releases),
+**Instalação:** requer o **R1Delta 5.1.3**. Baixe `PilotBots_R1Delta_Setup_<versão>.exe` em [Releases](../../releases),
 feche o jogo e o launcher e rode o instalador. Ele encontra o R1Delta em `%LOCALAPPDATA%\R1Delta\current` (ou use
 "Adicionar pasta..." para indicar outro cliente). A quantidade e a letalidade dos bots ficam no menu de configurações
 da partida privada. Quando o launcher atualizar o R1Delta, rode o instalador de novo: a atualização troca a pasta do
@@ -323,16 +425,104 @@ para o Windows carregar a `pilotbots.dll` junto. Cada hook confere os bytes ante
 `r1delta\bin_delta\pilotbots.log`.
 
 **Frontier Overhaul e R1.5Delta AllStar:** os dois addons substituem arquivos inteiros de script do jogo. As cópias do
-AllStar são anteriores ao R1Delta 5.1.2, e os dois substituem 25 dos mesmos arquivos, então nenhum dos dois roda como foi
+AllStar são anteriores ao R1Delta 5.1.3, e os dois substituem 25 dos mesmos arquivos, então nenhum dos dois roda como foi
 lançado ao lado do outro. Quando eles estão instalados, o instalador acrescenta `PilotBots.Compat_AllStar` (as mudanças
-do AllStar levadas para o R1Delta 5.1.2) e `PilotBots.Compat_FO_AllStar` (os arquivos que os dois substituem, mesclados)
+do AllStar levadas para o R1Delta 5.1.3) e `PilotBots.Compat_FO_AllStar` (os arquivos que os dois substituem, mesclados)
 no topo do `r1\addonlist.txt`, onde têm prioridade. Eles são instalados sempre, mesmo sem o FO ou o AllStar na
 pasta, e a cada vez que o jogo abre o Pilot Bots os liga ou desliga: só ficam ligados para as versões exatas do FO e do
 AllStar de que foram feitos (conferidas por SHA-1) e quando esses addons estão ligados. Pode instalar o FO e o AllStar
 antes ou depois do Pilot Bots.
 
 **Limitações:** só funciona ao hospedar pelo cliente (sem efeito no `R1Delta_DS.exe`). Alguns arquivos oficiais
-ainda são substituídos (feitos sobre o R1Delta 5.1.2); o resto entra por scripts autorun, sem alterar o jogo.
+ainda são substituídos (feitos sobre o R1Delta 5.1.3); o resto entra por scripts autorun, sem alterar o jogo.
+
+**Memória dos bots:** o que os bots aprendem sobre cada mapa e cada jogador fica em `%LOCALAPPDATA%\PilotBots\learning`.
+A desinstalação não apaga essa pasta; apague-a para zerar a memória.
+
+**Novidades da 3.1.0:** requer o **R1Delta 5.1.3**. A atualização do R1Delta tira a mod (troca a pasta do cliente):
+rode o instalador de novo.
+
+*Novo:*
+- **Os bots reagem ao que veem:** um bot só vai atrás de um inimigo que ele percebeu. Um inimigo no campo de visão é
+  percebido depois de um instante, mais rápido quando está perto, se movendo rápido ou num Titã. Um inimigo bem atrás
+  do bot é ouvido, e quem atira nele é percebido na hora. Um inimigo que sai de vista vai sumindo da cabeça do bot em
+  uns dois segundos. A letalidade define o quanto os bots enxergam e a rapidez com que percebem: de 75° e devagar no
+  nível mais baixo a 135° e quase na hora no mais alto, então os bots de letalidade alta continuam difíceis como
+  antes. Os Capitães enxergam ainda mais (150°).
+- **Os bots aprendem a cada partida:** um segundo "cérebro" observa cada partida. Ele registra onde os jogadores são
+  vistos, morrem e matam em cada mapa, e como cada jogador joga: quanto fica parado ou faz wallrun e voa, a que
+  distância ganha e perde as trocas de tiro, que armas o matam e como terminam as partidas dele. Tudo é salvo a cada
+  2 minutos e no fim da partida em `%LOCALAPPDATA%\PilotBots\learning`, fora das pastas do jogo e da instalação, então
+  continua lá depois de atualizar o Pilot Bots, reinstalar ou atualizar o R1Delta. As partidas antigas pesam um pouco
+  menos a cada partida nova. Apague a pasta para começar do zero.
+- **Os Capitães usam o que foi aprendido:** um Capitão que entra contra um jogador que ele conhece se adapta a esse
+  jogador. Quem fica parado é flanqueado, um jogador muito móvel enfrenta um Capitão mais cauteloso, e os outros são
+  pressionados. O Capitão luta na distância em que esse jogador menos ganha e caça onde ele foi visto nesta partida e
+  nas anteriores. O que ele aprendeu vai para o `pilotbots.log`, não aparece no jogo.
+- **Os Capitães chamam um Titã novo:** um Capitão que sobrevive 15 segundos depois de perder o Titã chama outro na
+  hora. Ele também chama o primeiro Titã assim que fica pronto.
+- **Os Capitães não saem do Titã em rodeio:** um rodeador não faz mais o Capitão sair. Ele responde com a fumaça
+  elétrica e continua lutando.
+- **Avisos dos Capitães:** a entrada de um Capitão agora usa o próprio aviso de anúncio do jogo: **CAPITÃO INIMIGO** em
+  vermelho ou **CAPITÃO ALIADO** em dourado, "<nome> entrou na batalha" embaixo, um som, e um flash vermelho quando é
+  inimigo. O mesmo aviso mostra quando um Capitão inimigo chama um Titã novo e quando um Capitão cai (**CAPITÃO
+  INIMIGO ABATIDO** em dourado, **CAPITÃO ALIADO ABATIDO** em vermelho). Traduzido nos 11 idiomas do menu. O aviso
+  aparece no jogo de quem hospeda; os jogadores que entraram veem a mesma mensagem em texto simples.
+- **Os bots enfrentam as unidades aéreas do Frontier Overhaul:** os bots pilotos agora atiram nos drones de combate e
+  nas gunships do FO.
+- **Menos armas largadas pelo mapa:** a cada 25 segundos, quando há mais de 12 armas no chão, as mais longe dos
+  jogadores são removidas, nunca uma a menos de uns 15 metros de um jogador. Uma partida cheia de bots deixa dezenas de
+  armas no chão, e com menos delas o jogo fica mais leve. Adaptado do PerformanceOptimizer do
+  [r1delta-offline-pilot-bots do JeanCristianbr](https://github.com/JeanCristianbr/r1delta-offline-pilot-bots).
+- **Mais no `pilotbots.log`:** a memória (carregada e salva), o plano de cada Capitão, a limpeza de armas e as mortes
+  causadas pelos Capitães, para relatos de bugs.
+
+*Compatibilidade:*
+- **R1Delta 5.1.3:** conferido no cliente novo (os binários do jogo em que o Pilot Bots se liga não mudaram); a
+  compatibilidade com Frontier Overhaul / AllStar agora leva a mudança do 5.1.3 no `_pdef.nut`.
+- **R1.5Delta AllStar mais recente:** a compatibilidade agora é para a atualização do AllStar de 19 de dezembro de 2026
+  (skins de piloto da campanha, que substituem `_utility.nut` e `mp/class_wallrun.nut`, este mesclado com o do Frontier
+  Overhaul). Versões antigas do AllStar não são mais cobertas: atualize o AllStar.
+- **Frontier Overhaul mais recente:** a compatibilidade FO + AllStar agora é para o "1.0 pre-release" do Frontier
+  Overhaul de 19 de dezembro de 2026, que passou as descrições dos itens para o `_consts.nut` e não substitui mais o
+  `_settings.nut` nem o `delta_english.txt`. Versões antigas do FO não são mais cobertas: atualize o FO. O FO é
+  reconhecido com finais de linha do Windows ou do Unix (dois arquivos do FO terminam sem quebra de linha, e a cópia
+  do Windows não batia antes).
+
+*Hotfixes:*
+- **Bots que não entravam na partida:** em algumas aberturas do jogo, dependendo de onde o Windows carregava o código
+  do servidor, a `pilotbots.dll` não achava memória livre perto o bastante para instalar o hook que coloca os bots num
+  time, e nenhum bot entrava (`hook ChangeTeam: FAILED (9)` no log). Agora ela procura essa memória bem mais longe.
+- **Crash com um Ion usando a torreta de ombro do Frontier Overhaul:** o kit do Ion do AllStar troca a ordnance e, para
+  uma ordnance que ele não conhece (a torreta de ombro do FO), escolhia o Vortex Shield, que o Ion já tinha como tática.
+  O jogo recusava a mesma arma duas vezes, e o Titã ficava pela metade. Um bot saindo de um Titã assim para atirar num
+  rodeador gerava um Titã quebrado a cada vez e tentava de novo sem parar, até o mapa encher de Titãs e o jogo crashar.
+  Agora a ordnance nunca repete a tática (outra arma de foguetes entra no lugar), e um bot sai do Titã no máximo uma
+  vez a cada 8 segundos.
+- **Hover do Northstar:** o hover do AllStar se reiniciava a cada 0,05 segundo em vez de repetir num laço, então ia se
+  acumulando enquanto era segurado, e dava "Attempted to call GetWeaponOwner on invalid entity" quando o Titã não
+  existia mais. Agora ele repete num laço, para direito e volta a funcionar no hover seguinte.
+- **Bots mortos voltam a se dissolver no War Games e no mapa de treino:** ficavam fora da dissolução de holograma
+  porque ela os matava de novo logo depois de reaparecerem. Agora o renascimento espera a dissolução acabar.
+- **Bots não ficam mais presos no casco de um Titã aliado:** um bot fugindo podia subir no próprio Titã ao mesmo tempo
+  em que tentava entrar nele; as duas animações se chocavam ("Already in the middle of a context action") e o bot
+  ficava preso até morrer. Os bots não montam mais no próprio Titã e nunca começam a entrar durante outra animação.
+- **Bots sendo executados ficam parados:** um piloto arrancado do Titã por uma execução do Stryder continuava lutando
+  durante a animação e usava o Stim (o Holograma com o Frontier Overhaul). Agora os bots não fazem nada enquanto são
+  executados, e limpam o que o R1Delta deixa para trás quando o erro de script dessa execução ("Not currently in melee
+  execution target mode") interrompe a limpeza, o que também deixava o piloto invulnerável.
+- **Socos de Titã alcançam para cima e para baixo:** os bots apontam o soco direto no alvo, como a assistência de mira
+  corpo a corpo do jogo faz para jogadores. Antes, os Titãs só acertavam o que estava na mesma altura.
+- **Multi-Target Missiles e Slaved Warheads só em Titãs:** os Titãs não gastam mais a ordnance com trava em pilotos e
+  infantaria.
+- **Tiros carregados de Arc Cannon e Railgun contra Titãs:** contra um Titã inimigo, os bots carregam o Arc Cannon
+  (segurando) e o Railgun (na mira) até pelo menos a metade, Titãs de elite até o fim, antes de atirar. Contra pilotos e
+  infantaria, e contra um Titã de perto, continuam atirando rápido.
+- **Menu em russo:** o nome da dificuldade dos bots ficou mais curto e não cobre mais o nível escolhido.
+
+*Problemas conhecidos:*
+- O arco Bocek do Frontier Overhaul às vezes dá um erro de script quando um bot atira com ele (`Called FireWeaponBolt()
+  with clientPredicted = true when not in predictable code`). O erro é do script do arco do FO, e a partida continua.
 
 **Novidades da 3.0.1:**
 - **Bots e jogadores voltam a reaparecer com versões antigas do Frontier Overhaul:** elas trocam o
@@ -341,6 +531,17 @@ ainda são substituídos (feitos sobre o R1Delta 5.1.2); o resto entra por scrip
 - **Compatibilidade instalada em qualquer ordem:** os addons de compatibilidade com Frontier Overhaul / AllStar são
   instalados sempre e ligados ou desligados sozinhos cada vez que o jogo abre. Instalar o FO ou o AllStar depois do
   Pilot Bots, ou ligá-los e desligá-los no menu de addons, não exige mais rodar o instalador de novo.
+- **R1.5Delta AllStar mais recente:** a compatibilidade agora é para a atualização "R1.5 Alpha" do AllStar (17 de
+  dezembro de 2026), com o novo modo e playlist R1.5 Campaign. Versões antigas do AllStar não são mais cobertas:
+  atualize o AllStar. Ele é reconhecido tanto baixado como ZIP do GitHub quanto clonado com git.
+- **Correções do AllStar no addon de compatibilidade:** o lobby não falha mais com "Failed to CreateScriptInstance"
+  (um ícone de playlist que falta no release do AllStar); os Titãs voltam a ter o core (um erro na montagem das armas
+  parava antes); os cores que trocam a arma devolvem a arma certa a cada Titã, também depois de uma execução corpo a
+  corpo durante o core ou com o Charge Cannon nos dois slots do Ion; o hover do Northstar não dá mais erro de dano a
+  cada acerto.
+- **Bots atiram com o Predator Cannon do Legion:** ele só atira com a mira levantada, então os bots agora miram com ele.
+- **Bots não nascem mais fora do mapa em mapas pequenos:** com todos os pontos de spawn à vista do inimigo (Box), o
+  bot voltava onde tinha morrido. Agora o bot pega na hora o melhor ponto livre.
 
 **Novidades da 3.0.0:** requer o **R1Delta 5.1.2**; as versões antigas do R1Delta (2.14.x) não são mais suportadas.
 - **Suporte ao R1Delta 5:** o R1Delta 5 usa as versões do Titanfall Online do launcher e do engine, então o código

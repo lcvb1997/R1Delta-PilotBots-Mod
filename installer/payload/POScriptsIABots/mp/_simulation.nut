@@ -5,6 +5,10 @@ const FX_POD_DLIGHT_CONSOLE2 		= "P_pod_Dlight_console2"
 const FX_POD_DLIGHT_BACKLIGHT_SIDE 	= "P_pod_Dlight_backlight_side"
 const FX_POD_DLIGHT_BACKLIGHT_TOP 	= "P_pod_Dlight_backlight_top"
 
+// Pilot Bots: dissolving dead bots (see ShouldDoDissolveDeath)
+const PILOTBOTS_DISSOLVE_TIME		= 2.5	// the dissolve kills its entity when it ends, about 2 s after it starts
+const PILOTBOTS_DISSOLVE_SPAWN_GRACE	= 3.0	// a bot dead this soon after spawning isn't dissolved
+
 PrecacheParticleSystem( FX_POD_GLOWLIGHT )
 PrecacheParticleSystem( FX_POD_DLIGHT_CONSOLE1 )
 PrecacheParticleSystem( FX_POD_DLIGHT_CONSOLE2 )
@@ -29,7 +33,16 @@ function Simulation_GroundTroopsDeathCallback( guy, damageInfo )
 	EmitSoundAtPosition( guy.GetOrigin(), "Object_Dissolve" )
 
 	if ( ShouldDoDissolveDeath( guy, damageInfo ) )
+	{
 		guy.Dissolve( ENTITY_DISSOLVE_CHAR, Vector( 0, 0, 0 ), 0 )
+		// A bot's respawn waits until the dissolve is over (sv_pilotbots.nut, DecideRespawnPlayer).
+		if ( guy.IsPlayer() && guy.IsBot() )
+		{
+			guy.s.pilotBotsDissolveEnd <- Time() + PILOTBOTS_DISSOLVE_TIME
+			if ( "BotTestLog" in getroottable() )
+				BotTestLog( guy.GetPlayerName() + " dissolving" )
+		}
+	}
 }
 
 function ShouldDoDissolveDeath( guy, damageInfo )
@@ -39,11 +52,18 @@ function ShouldDoDissolveDeath( guy, damageInfo )
 
 	// Bots respawn ~1.1 s after dying (PostDeathThread: wait 0.1 + wait 1.0, no kill replay), but the
 	// dissolve stays on the player entity and kills it when it finishes (~2 s after it started): the
-	// bot that just respawned dies ("committed suicide with world", damage source -1), that death
-	// dissolves it again, and so on forever. Humans watch the kill replay first, so their dissolve is
-	// over long before they respawn.
-	if ( guy.IsBot() )
+	// bot that just respawned died ("committed suicide with world", damage source -1), that death
+	// dissolved it again, and so on forever. Humans watch the kill replay first, so their dissolve is
+	// over long before they respawn. Bots were never dissolved because of it, and dead pilots stayed on
+	// War Games and the training maps as bodies. Now their respawn waits for the dissolve to end
+	// (DecideRespawnPlayer in sv_pilotbots.nut); a respawn that doesn't go through there (a wave spawn)
+	// can still be caught by it, so a bot that died right after spawning isn't dissolved again: no loop.
+	if ( guy.IsBot() && guy.spawnTime != null && Time() - guy.spawnTime < PILOTBOTS_DISSOLVE_SPAWN_GRACE )
+	{
+		if ( "BotTestLog" in getroottable() )
+			BotTestLog( guy.GetPlayerName() + format( " died %.1f s after spawning: no dissolve", Time() - guy.spawnTime ) )
 		return false
+	}
 
 	// can't dissolve players when they're not playing the game, otherwise when the game starts again they're invisible
 	local gs = GetGameState()

@@ -88,6 +88,7 @@ function GetDisplayModes()
 		"lts+wlts",
 		"tdm+ps+lf",
 		"ffa+gg+bce+wffa",
+		"r1dot5_campaign"
 	]
 }
 
@@ -284,6 +285,8 @@ function ModeButton_Click( button )
 
 	if ( entry == "campaign_carousel" )
 		ClientCommand( "SetCustomMap mp_fracture" )
+	if ( entry == "r1dot5_campaign" )
+		ClientCommand( "SetCustomMap mp_o2" )
 
 	CloseTopMenu()
 }

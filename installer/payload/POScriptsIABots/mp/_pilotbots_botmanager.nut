@@ -41,6 +41,7 @@ const BOT_CAPTAIN_ASSIST_DEFICIT		= 50	// ...and this with no score limit
 const BOT_CAPTAIN_ASSIST_LATE_FRAC		= 0.9
 const BOT_CAPTAIN_COOLDOWN			= 60.0	// after a captain dies, no new one for this long
 const BOT_CAPTAIN_VS_BOT_TITAN_DAMAGE	= 1.5	// a captain's damage to bot titans (never a human's titan)
+const BOT_CAPTAIN_TITAN_RECALL_DELAY	= 15.0	// a captain still alive this long after losing its titan gets a new one
 
 function main()
 {
@@ -90,6 +91,7 @@ function main()
 	AddCallback_OnClientConnected( BotManager_OnClientConnected )
 	AddCallback_OnClientDisconnected( BotManager_OnClientDisconnected )
 	AddCallback_OnPlayerKilled( BotManager_OnPlayerKilled )
+	AddClientCommandCallback( "PilotBotsBannerReady", BotCaptain_ClientCommand_BannerReady )
 	AddDamageCallback( "player", BotCaptain_OnTitanDamaged )
 	AddDamageCallback( "npc_titan", BotCaptain_OnTitanDamaged )
 	thread BotManager_GameStateWatchThread()
@@ -153,6 +155,8 @@ function BotFillTargetWatchThread()
 // A dead bot can change sides without anyone seeing it go (see RebalanceBotTeams).
 function BotManager_OnPlayerKilled( player, damageInfo )
 {
+	try { BotCaptain_LogKill( player, damageInfo ) }
+	catch ( e ) { BotCaptainLog( "BotManager: captain kill log failed: " + e ) }
 	if ( !IsManagedBot( player ) )
 		return
 	BotCaptain_OnBotKilled( player, damageInfo )
@@ -870,6 +874,33 @@ function GetBotCaptainLossCount()
 	return BOT_CAPTAIN_LOSSES_NORMAL
 }
 
+// A kill by a captain, with the damage source the kill feed gets: the feed showed captains' kills with an
+// empty weapon ("Capt. Navarro [] Pilot X"), which happens when that source has no name in damageSourceStrings.
+function BotCaptain_LogKill( victim, damageInfo )
+{
+	local attacker = damageInfo.GetAttacker()
+	if ( IsValid( attacker ) && attacker.IsNPC() && attacker.IsTitan() )
+		attacker = attacker.GetBossPlayer()		// the captain's auto-titan
+	if ( !IsValid( attacker ) || !attacker.IsPlayer() || !IsBotCaptain( attacker ) )
+		return
+
+	local source = damageInfo.GetDamageSourceIdentifier()
+	local sourceName = "?"
+	foreach ( name, id in getconsttable().eDamageSourceId )
+	{
+		if ( id == source )
+		{
+			sourceName = name
+			break
+		}
+	}
+	local feedName = "damageSourceStrings" in getroottable() && source in damageSourceStrings ? damageSourceStrings[ source ] : "NONE (empty in the kill feed)"
+	local inflictor = damageInfo.GetInflictor()
+	BotCaptainLog( "BotManager: captain " + attacker.GetPlayerName() + " killed " + victim.GetPlayerName() + ": source " + source + " " + sourceName
+		+ ", kill feed name " + feedName + ", inflictor " + ( IsValid( inflictor ) ? inflictor.GetClassname() : "none" )
+		+ ", captain in titan " + attacker.IsTitan() )
+}
+
 function BotCaptain_OnBotKilled( player, damageInfo )
 {
 	if ( !BotCaptainsEnabled() || GetGameState() != eGameState.Playing )
@@ -887,7 +918,7 @@ function BotCaptain_OnBotKilled( player, damageInfo )
 		player.s.botCaptainRetired <- true
 		level.botCaptainLosses[ team ] = 0
 		file.captainCooldownUntil = Time() + BOT_CAPTAIN_COOLDOWN
-		BotCaptainAnnounce( player.GetPlayerName() + " is down", team )
+		BotCaptainAnnounceDefeat( player, team )
 		BotCaptainLog( "BotManager: captain " + player.GetPlayerName() + " (team " + team + ") died" )
 		return
 	}
@@ -1038,7 +1069,7 @@ function BotCaptainArrived( player, team )
 	BotCaptainLog( "BotManager: captain " + player.GetPlayerName() + " (team " + team + ") titan "
 		+ titanTable.primaryWeapon + " mods " + titanTable.primaryWeaponMods.len() + " "
 		+ titanTable.offhandWeapons[0].mods.len() + " " + titanTable.offhandWeapons[1].mods.len() )
-	BotCaptainAnnounce( player.GetPlayerName() + " has entered the battle", team )
+	BotCaptainAnnounceArrival( player, team )
 	thread BotCaptainThread( player )
 }
 
@@ -1081,11 +1112,47 @@ function BotCaptainThread( player )
 	player.EndSignal( "Disconnected" )
 
 	local model = player.GetTeam() == TEAM_IMC ? TEAM_IMC_CAPTAIN_MDL : TEAM_MILITIA_CAPTAIN_MDL
+	local hadTitan = false		// in a titan, or ours on the map, at the last check
+	local titanLostAt = null	// when the titan was lost (destroyed, ejected from), while we lived on
 	while ( true )
 	{
 		wait BOT_CAPTAIN_MODEL_CHECK
 		if ( !IsAlive( player ) )
+		{
+			hadTitan = false
+			titanLostAt = null
 			continue
+		}
+		// Titan destroyed (or ejected from) and the captain still alive BOT_CAPTAIN_TITAN_RECALL_DELAY later: right
+		// then it calls in a new titan (called from here, not left to the brain, which could put the call off
+		// with an enemy close by; UpdateTitanDecisions in _pilotbots_ai retries if this one doesn't go through).
+		local hasTitan = player.IsTitan() || IsAlive( player.GetPetTitan() )
+		if ( hasTitan )
+			titanLostAt = null
+		else if ( hadTitan )
+			titanLostAt = Time()
+		hadTitan = hasTitan
+		if ( titanLostAt != null && Time() - titanLostAt >= BOT_CAPTAIN_TITAN_RECALL_DELAY )
+		{
+			titanLostAt = null
+			local called = false
+			try
+			{
+				// The build timer is a time: one already past means the titan is ready (as DecrementBuildTimer does).
+				if ( !player.IsTitanReady() )
+					player.SetTitanRespawnTime( Time() )
+				if ( IsReplacementTitanAvailable( player ) )
+				{
+					ClientCommand_ReplacementTitan( player )
+					called = true
+				}
+			}
+			catch ( e ) { BotCaptainLog( "BotManager: captain titan call failed: " + e ) }
+			BotCaptainLog( "BotManager: captain " + player.GetPlayerName() + " survived " + BOT_CAPTAIN_TITAN_RECALL_DELAY
+				+ " s after losing its titan: new titan " + ( called ? "called in" : "ready, call deferred to the brain" )
+				+ " (titan ready " + player.IsTitanReady() + ")" )
+			BotCaptainAnnounceTitan( player )
+		}
 		if ( player.IsTitan() )
 		{
 			BotCaptainToughenTitan( player )
@@ -1144,18 +1211,123 @@ function BotCaptain_OnTitanDamaged( ent, damageInfo )
 	damageInfo.SetDamage( damageInfo.GetDamage() * BOT_CAPTAIN_VS_BOT_TITAN_DAMAGE )
 }
 
-function BotCaptainAnnounce( text, team )
+// The captain's entrance, for every human: the game's own announcement banner ("ENEMY CAPTAIN" in red, or
+// "ALLIED CAPTAIN" in gold, "<name> has entered the battle" under it, with a sound) through the client
+// script autorun/cl_pilotbots_captain.nut (see BotCaptainBanner). A human whose game has no such script
+// (another machine's client, an older install) gets the same in plain HUD text instead. Against the human,
+// also a short red flash. What the captain learned about the human is not shown (only logged, see the strategist).
+function BotCaptainAnnounceArrival( captain, team )
 {
+	local name = captain.GetPlayerName()
 	foreach ( human in GetPlayerArray() )
 	{
-		if ( human.IsBot() )
+		if ( !IsValid( human ) || human.IsBot() )
 			continue
-		// Gold for our side's captain, red for the enemy's.
-		if ( human.GetTeam() == team )
-			SendHudMessage( human, text, -1, 0.3, 255, 200, 80, 255, 0.3, 3.0, 1.0 )
-		else
-			SendHudMessage( human, text, -1, 0.3, 255, 90, 70, 255, 0.3, 3.0, 1.0 )
+		local enemy = human.GetTeam() != team
+		try
+		{
+			if ( !BotCaptainBanner( human, enemy ? "enemy" : "ally", name ) )
+			{
+				if ( enemy )
+				{
+					SendHudMessage( human, "ENEMY CAPTAIN\n" + name + " has entered the battle", -1, 0.22, 255, 70, 55, 255, 0.4, 5.0, 1.5 )
+					EmitSoundOnEntityOnlyToPlayer( human, human, "UI_InGame_MarkedForDeath_CountdownToYouAreMarked" )
+				}
+				else
+				{
+					SendHudMessage( human, "ALLIED CAPTAIN\n" + name + " has entered the battle", -1, 0.22, 255, 200, 80, 255, 0.4, 4.0, 1.5 )
+					EmitSoundOnEntityOnlyToPlayer( human, human, "ui_ingame_burncardearned" )
+				}
+			}
+			if ( enemy )
+				ScreenFade( human, 180, 20, 10, 60, 0.9, 0.2, 0x0001 | 0x0010 )	// a red flash fading out (in + purge)
+		}
+		catch ( e )
+		{
+			BotCaptainLog( "BotManager: captain announcement failed: " + e )
+		}
 	}
+	BotCaptainLog( "BotManager: captain " + name + " announced" )
+}
+
+// The captain survived losing its titan and calls in a new one (see BotCaptainThread): the enemy humans hear of it.
+function BotCaptainAnnounceTitan( captain )
+{
+	local name = captain.GetPlayerName()
+	foreach ( human in GetPlayerArray() )
+	{
+		if ( !IsValid( human ) || human.IsBot() || human.GetTeam() == captain.GetTeam() )
+			continue
+		try
+		{
+			if ( !BotCaptainBanner( human, "titan", name ) )
+			{
+				SendHudMessage( human, name + " is calling in a new Titan", -1, 0.3, 255, 90, 70, 255, 0.3, 3.0, 1.0 )
+				EmitSoundOnEntityOnlyToPlayer( human, human, "BurnCard_SpiderSense_DistantWarn" )
+			}
+		}
+		catch ( e )
+		{
+			BotCaptainLog( "BotManager: titan recall announcement failed: " + e )
+		}
+	}
+}
+
+// The captain is down (it leaves the match, see BotCaptain_OnBotKilled): the same banner as its entrance, for
+// every human. "ENEMY CAPTAIN DOWN" in gold for its enemies, "ALLIED CAPTAIN DOWN" in red for its own side.
+function BotCaptainAnnounceDefeat( captain, team )
+{
+	local name = captain.GetPlayerName()
+	foreach ( human in GetPlayerArray() )
+	{
+		if ( !IsValid( human ) || human.IsBot() )
+			continue
+		local enemy = human.GetTeam() != team
+		try
+		{
+			if ( !BotCaptainBanner( human, enemy ? "defeated" : "fallen", name ) )
+			{
+				if ( enemy )
+				{
+					SendHudMessage( human, "ENEMY CAPTAIN DOWN\n" + name + " has been defeated", -1, 0.22, 255, 200, 80, 255, 0.4, 4.0, 1.5 )
+					EmitSoundOnEntityOnlyToPlayer( human, human, "ui_ingame_burncardearned" )
+				}
+				else
+				{
+					SendHudMessage( human, "ALLIED CAPTAIN DOWN\n" + name + " has fallen", -1, 0.22, 255, 70, 55, 255, 0.4, 4.0, 1.5 )
+					EmitSoundOnEntityOnlyToPlayer( human, human, "BurnCard_SpiderSense_DistantWarn" )
+				}
+			}
+		}
+		catch ( e )
+		{
+			BotCaptainLog( "BotManager: captain defeat announcement failed: " + e )
+		}
+	}
+	BotCaptainLog( "BotManager: captain " + name + " defeat announced" )
+}
+
+// Hands a banner to the human's own game (the host: the client VM in this process, see PilotBotsBannerPost in
+// pilotbots.dll), if its client script said it is there (PilotBotsBannerReady). kind: enemy / ally / titan / defeated / fallen.
+// False when the human can't get one (then the caller shows plain text).
+function BotCaptainBanner( human, kind, captainName )
+{
+	if ( !( "pilotBotsBanner" in human.s ) || !( "PilotBotsBannerPost" in getroottable() ) )
+		return false
+	// "captain|<kind>|<who it is for>|<captain>" (the client checks the name against its own player)
+	PilotBotsBannerPost( "captain|" + kind + "|" + human.GetPlayerName() + "|" + captainName )
+	return true
+}
+
+// The client script (autorun/cl_pilotbots_captain.nut) says this game can show banners.
+function BotCaptain_ClientCommand_BannerReady( player, ... )
+{
+	if ( IsValid( player ) && !( "pilotBotsBanner" in player.s ) )
+	{
+		player.s.pilotBotsBanner <- true
+		BotCaptainLog( "BotManager: " + player.GetPlayerName() + " shows captain banners" )
+	}
+	return true
 }
 
 function BotCaptainLog( text )

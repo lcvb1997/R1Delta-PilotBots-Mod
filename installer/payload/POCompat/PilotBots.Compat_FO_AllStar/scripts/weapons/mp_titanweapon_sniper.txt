@@ -307,10 +307,10 @@ WeaponData
 			"printname"   									"#WPN_TITAN_SNIPER_AUTO"
     		"shortprintname"                              	"#WPN_TITAN_SNIPER_SHORT_AUTO"
 			"fire_mode"   									"auto"
-			"fire_rate"   									"1.2"
+			"fire_rate"   									"*2"
 			"ammo_clip_size"   								"7"
 			"charge_time" 									"*1.5"
-			"zoom_fov"										"40"
+			"zoom_fov"										"45"
 		}
 	}
 

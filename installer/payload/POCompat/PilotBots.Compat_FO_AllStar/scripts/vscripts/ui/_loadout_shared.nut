@@ -304,6 +304,7 @@ function UpdateDecalButtons( buttons, items, currentItem, focusSelected )
 				focusSelected = true
 
 			button.s.ref <- null
+			button.s.custom <- null
 			button.SetNew( false )
 			button.SetEnabled( false )
 			button.SetLocked( false )
@@ -330,20 +331,29 @@ function UpdateDecalButtons( buttons, items, currentItem, focusSelected )
 			button.SetEnabled( true )
 			button.Show()
 
-			local isLocked = IsItemLocked( item.ref )
+			// R1Delta: a custom insignia item is { ref = null, custom = { file, image, error } } (GetTitanInsigniaFiles)
+			local custom = "custom" in item ? item.custom : null
+			local isLocked = custom ? custom.error != "" : IsItemLocked( item.ref )
 			button.SetLocked( isLocked )
 
 			button.s.ref <- item.ref
-
-			local decalImage = GetItemImage( item.ref )
+			button.s.custom <- custom
 
 			local buttonImage = button.GetChild( "DecalNormal" )
-			buttonImage.SetImage( decalImage )
+			if ( custom == null || custom.image != "" )
+			{
+				buttonImage.SetImage( custom ? custom.image : GetItemImage( item.ref ) )
+				buttonImage.Show()
+			}
+			else
+			{
+				buttonImage.Hide()
+			}
 			buttonImage.SetAlpha( isLocked ? 100 : 255 )
 
-			button.SetNew( HasAnyNewItem( button.s.ref ) )
+			button.SetNew( custom == null && HasAnyNewItem( item.ref ) )
 
-			if ( item.ref == currentItem )
+			if ( ( custom ? custom.file : item.ref ) == currentItem )
 			{
 				button.SetSelected( true )
 				if ( focusSelected )
@@ -1980,4 +1990,4 @@ function ToggleLoadoutGamemode( button )
 			}
 		}
 	}
-}
+}

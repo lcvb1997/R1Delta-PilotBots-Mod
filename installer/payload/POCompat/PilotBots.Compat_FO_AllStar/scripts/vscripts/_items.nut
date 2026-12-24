@@ -6,90 +6,6 @@ const DEV_DISABLED = 0
 
 const MOD_ICON_NONE = "../ui/menu/items/mod_icons/none"
 
-////////////////////// CUSTOM DESCRIPTIONS //////////////////////////
-
-// PRIMARY MOD DESCRIPTIONS
-const r97_SCATTER_LONGDESC =  	"This mod increases the R-97's rate of fire even further to 1,260 RPM, tightens the hipfire spread, and grants a small boost to rodeo damage. However, this also comes with a 25% increase to the weapon's recoil."
-const slammer_LONGDESCv2 =    	"This mod chambers the Spitfire with a powerful anti-Titan caliber, giving it a 50% increase to rodeo damage against enemy Titans."
-const P2011_SLAMMER_LONGDESC =  "This mod chambers the P2011 with a powerful anti-Titan caliber, giving it a 50% increase to rodeo damage against enemy Titans." 
-const suppressor_LONGDESC =   	"The suppressor minimizes the weapon's firing noise and muzzle flash, ensuring that enemies will not detect you on their minimap when you fire. However, due to also using subsonic rounds, your damage and range are slightly reduced."
-const suppressor_sg_LONGDESC =  "The suppressor minimizes the weapon's firing noise and muzzle flash, ensuring that enemies will not detect you on their minimap when you fire. While your damage and range are slightly lower, this also reduces the weapon's base recoil by 30%."
-
-
-// SECONDARY MOD DESCRIPTIONS
-const MOD_EXPLOSIVE_ROUNDS_LONGDESCv2 =       "Explosive agents have been smuggled into your Wingman's rounds. Shots will deal splash damage around the point of impact, though they will deal less direct damage."
-const MOD_STARBURST_AUTOPISTOL_LONGDESCv2 =   "Based on the Hemlok mod of the same name, this changes the RE-45's firing mode to a five-round burst. This increases the weapon's damage output, but at the cost of a higher recoil."
-const MOD_RECOIL_COMPENSATOR_LONGDESCv2 =     "The compensator modifies the weapon's gas system to reduce muzzle climb when firing, improving shot-to-shot accuracy by 50%."
-const MOD_LONG_FUSE_DESCv2 =                  "This mod increases the grenades' fuse timer from 2.5 to 5 seconds, allowing more time for enemies to get close and trigger the explosion."
-const MOD_TANK_BUSTER_DESCv2 =                "This mod delivers slow firing, slightly weaker missiles that will burrow into the impact site at 420 RPM. After a short delay, they will explode, inflicting massive damage to enemy armor."
-const MOD_STABILIZED_WARHEAD_DESCv2 =         "This mod allows micro-missiles to fire with increased precision, but at the cost of a slower rate of fire at 390 RPM."
-
-// PILOT KIT DESCRIPTIONS
-const ENH_PARKOURv2 =	  "The Enhanced Parkour Kit doubles your max wallrun time from 1.75 to 3.5 seconds and your max wallhang from 11 to 22 seconds. You also take 50% less damage while doing any kind of parkour or ziplining."
-const EXPLOSIVES_PACKv2 = "The Explosives Pack adds +1 extra ordnance to your reserve, allowing you to carry three ordnance items instead of two."
-const POWER_CELLv2 = 	  "The Power Cell reduces the recharge time of your Pilot's Tactical Ability by 33%."
-const QUICK_RELOADv2 = 	  "The Quick Reload Kit reduces the reload time of all Pilot weapons by 30%."
-const SHIELD_BATTERYv2 =  "The Dome Shield Battery extends the duration of your Titan's Dome-Shield from 15 seconds to 25 seconds."
-const WARPFALLv2 = 		  "Using short-range jump technology, the Warpfall Transmitter accelerates your Titan's orbital drop from 6 seconds to 3 seconds."
-const ICEPICKv2 = 		  "The \"Icepick\" is a firmware upgrade for your Data Knife, reducing the time to hack Spectres and turret panels down from 2.8 seconds to 0.85 seconds."
-const STEALTHv2 = 		  "The Stealth Kit makes your footsteps silent and makes your jump kit exhaust nearly invisible. When performing a rodeo on an enemy Titan, they will not be notified until you begin firing."
-const DEADMANSv2 =        "The Dead Man's Trigger auto-detonates all of your planted explosives (i.e., Arc Mines and Satchel Charges) when you are killed." 
-
-const GEAR_RUNGUN_KIT_DESCv2 = 		"Pistols, SMGs, and shotguns can be fired while sprinting"
-const GEAR_RUNGUN_KIT_LONGDESCv2 =  "The Run N Gun Kit allows you to fire small arms such as pistols, SMGs, and shotguns while sprinting."
-
-
-// TITAN DESCRIPTIONS
-const ATLAS_DESC =   "The Atlas is the original Titan chassis produced by Hammond Robotics. It offers a balance of speed and durability."
-const STRYDER_DESC = "The Stryder is the lightest, most agile Titan chassis. It is optimized for superior speed at the expense of durability."
-const OGRE_DESC =    "The Ogre chassis is a walking tank. Although it is slow moving, it can absorb more damage than any other Titan frame."
-
-const DMG_CORE_DESC =    "All forms of damage output are increased by 40% while active."
-const DASH_CORE_DESC =   "Grants unlimited dash capacity while active."
-const SHIELD_CORE_DESC = "Shield is fully replenished upon activation. All incoming damage is then reduced by 50% while active."
-
-
-// TITAN KIT DESCRIPTIONS
-const BIG_PUNCHv2 = 				"Your Titan's melee power is significantly increased and knocks enemies back 25% further.\nSTRYDER: 80% Damage increase\nATLAS: 78% Damage Increase\nOGRE: 23% Damage Increase"
-const DASH_QUICKCHARGERv2 = 		"Your Titan's dashes recharge at a faster rate. The decrease in time for a single dash goes from:\nSTRYDER: 3.3 to 2.6 seconds\nATLAS: 4.2 to 3.5 seconds\nOGRE: 4.6 to 4.1 seconds"
-const REGEN_BOOSTERv2 = 			"Your Titan is able to regenerate its body shield at a faster rate, decreasing its recharge time from 6 seconds to 3 seconds."
-const CORE_EXTENDERv2 = 			"The Core Extender allows your Titan's Core Ability to remain active for an extended period of time, increasing from 12.6 seconds to 17.9 seconds."
-const CORE_ACCELERATORv2 =  		"The Core Accelerator makes your Titan's Core Ability charge more quickly by doubling the amount of Core reduction you get from enemy kills."
-const SURVIVORv2 = 					"Your Titan's doomed state health is tripled, allowing you to take more damage and stay in the fight longer before having to abandon it."
-const TACTICAL_REACTOR_LONGDESCv2 = "The Tactical Reactor reduces the cooldown time of your Titan's Tactical Ability by 25%."
-const FAST_AUTOLOADER_LONGDESCv2 =	"The Fast Autoloader reduces the cooldown time of your Titan Ordnance by 20%."
-
-const MOD_RAPID_FIRE_MISSILES_DESCv2 =      "This mod converts the weapon into a fully-automatic, singular rocket launcher that fires at 312 RPM. However, this comes at the expense of reduced damage per rocket."
-const MOD_AFTERBURNERS_LONGDESCv2 =         "This mods enables rockets to travel twice as fast when zoomed in. However, they will consume twice as much ammo."
-const MOD_BURST_LONGBURST_LONGDESCv2 =      "This mod makes the weapon fire in eight-round bursts, allowing for more controlled and precise damage output."
-const MOD_HYDRAULIC_LAUNCHER_LONGDESC =     "This mod allows you to launch grenades further by holding down the trigger before release."
-const MOD_ACCELERATOR_LONGDESC_V2 = 		"The accelerator slowly ramps up the weapon's rate of fire as you shoot. The firing rate starts at 300 RPM, but after five seconds of sustained fire, it will reach a maximum of 1,020 RPM."
-
-
-////////////////////////////////////////
-/// FRONTIER OVERHAUL EXCLUSIVE MODS ///
-////////////////////////////////////////
-
-const MOD_AUTO_CONVERTER_LONGDESC =         "A forced reset trigger makes the EVA-8 fully automatic, increasing your rate of fire to 138 RPM. However, this comes at the cost of reduced damage and a higher recoil."
-const MOD_PUMP_ACTION_LONGDESC = 			"This mod upgrades the EVA-8 with a pump-action receiver that cycles high-impact magnum shells. Shots will deal 35% more damage with a higher range, but at the cost of a slower rate of fire."
-const MOD_SHREDDER_LONGDESC =      			"This mod increases the damage and burst-fire rate of the WYS, but its effective range will be reduced by 40%. It is optimized for hit-and-run style engagements."
-const MOD_DOUBLE_TAP_LONGDESC =			    "This mod allows you to pull both triggers and fire both barrels at once. Be mindful of your ammo reserve, as you will burn through it much faster."
-
-const MOD_CHARGE_HACK_LONGDESC = 			"This mod retunes the weapon's cavity magnetron, allowing the weapon to reach its full charge 40% faster, but will deal 30% less damage."
-const MOD_GUIDED_MISSILE_LONGDESC = 		"This mod allows the Archer to be fired freely without locking on. The missile will follow your line of sight, meaning you have to manually guide it. Reloading will also take slightly longer."
-const MOD_AT_ROUNDS_LONGDESC = 				"This mod gives the Kraber-AP 20mm anti-materiel rounds, greatly increasing its damage against Titan armor. However, due to the increased ammo weight, reloading and rechambering will take longer."
-const lmg_SCATTER_LONGDESC =  				"This mod maximizes the Spitfire's rate of fire at 780 RPM. However, this heavy bolt carrier means that reloading and aiming will take longer. Recoil is increased by 25% and rodeo damage is also reduced by 35%."
-
-const r101_BURST_LONGDESC =  				"This mod makes the weapon fire in three-round bursts, allowing for more controlled and precise damage output."
-const GUNSLINGER_LONGDESC = 				"Years of training have steadied your hand. This mod removes all weapon spread from both ADS and hipfire, making its aim perfectly accurate at all ranges."
-const LASER_SIGHT_LONGDESC = 			  	"This mod attaches a laser under the weapon's barrel that activates when the trigger is pulled, reducing your overall spread by 50%."
-const SKULL_PIERCER_LONGDESC =				"This mod upgrades your rounds with tungsten cores that maintain their shape upon impact, ensuring that a single headshot will instant-kill any human-sized target."
-
-const KICK_SWITCH_LONGDESC = 				"This mod gives the Flatline a rotated compensator, making its vertical muzzle climb easier to manage. However, this unconventional design greatly increases its side-to-side recoil."
-const ENHANCED_QUIVER_LONGDESC = 			"This mod adds extra arrows to your reserve, increasing the amount you can fire before running out."
-const EXPLOSIVE_ARROWS_LONGDESC =			"This mod gives the Bocek explosive-tipped arrowheads that deal splash damage around the point of impact, though they will deal less direct damage to human targets."
-const MOD_AUTO_PDW_LONGDESC =       		"This mod enables the Prowler to fire fully automatically at 798 RPM. However, this comes at the cost of a higher recoil."
-
 function main()
 {
 	Globalize( InitItems )
@@ -1029,7 +945,7 @@ function CreateR1DeltaItems()
 	CreateWeaponData( itemType.TITAN_SPECIAL, 		DEV_ENABLED,	25,		null, 	null, "mp_weapon_mega5", 				"../ui/menu/items/mod_icons/afterburners",				"../ui/menu/items/mod_icons/afterburners", "../ui/menu/items/mod_icons/afterburners", HideFromMenus )
 	CreateWeaponData( itemType.TITAN_PRIMARY, 		DEV_ENABLED,	50, 		null, 	null, "mp_weapon_mega6", 				"../ui/menu/items/titanweapon_minigun", null, null, HideFromMenus )
 	
-	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_DISABLED,	0, 	null, 								null, 	"mp_titanweapon_sniper",			"auto_rifle",			"#MOD_AUTORIFLE_NAME",				"#MOD_AUTORIFLE_DESC",				"#MOD_AUTORIFLE_LONGDESC",				0, 0, 0, 0, 0, 		"../ui/menu/items/mod_icons/accelerator_v2",	 		"../ui/menu/items/mod_icons/accelerator_v2" )
+	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	null, 								null, 	"mp_titanweapon_sniper",			"auto_rifle",			"#MOD_AUTORIFLE_NAME",				"#MOD_AUTORIFLE_DESC",				"#MOD_AUTORIFLE_LONGDESC",				0, 0, 0, 0, 0, 		"../ui/menu/items/mod_icons/accelerator_v2",	 		"../ui/menu/items/mod_icons/accelerator_v2" )
 
 	CheckBlackMarketModdedTitans()
 

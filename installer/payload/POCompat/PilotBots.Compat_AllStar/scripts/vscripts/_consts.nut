@@ -1,4 +1,5 @@
 const PERSISTENCE_INIT_VERSION = 23
+const AS_INIT_VERSION = 1
 
 const RANDOMIZE_BOT_LOADOUT	= 1
 
@@ -265,6 +266,9 @@ const MILITIA_FEMALE_CQ = "models/humans/pilot/female_cq/pilot_female_cq.mdl"
 const IMC_FEMALE_CQ 	= "models/humans/pilot/female_cq/pilot_female_cq.mdl"
 const MILITIA_FEMALE_DM = "models/humans/pilot/female_dm/pilot_female_dm.mdl"
 const IMC_FEMALE_DM 	= "models/humans/pilot/female_dm/pilot_female_dm.mdl"
+
+const AS_HOLO_PILOT		= "models/humans/pilots/pilot_medium_stalker_m.mdl"
+//const AS_HOLO_PILOT_VM		= "models/weapons/arms/pov_pilot_medium_stalker_m.mdl"
 
 const PILOT_SPECTRE_CORPORATE = "models/Robots/spectre/spectre_corporate_pilot.mdl"
 
@@ -1800,6 +1804,7 @@ enum eEventNotifications
 	TeammateSwitchedTeams,
 	EnemySwitchedTeams,
 	YouSwitchedTeams,
+	AS_ChangingMap,
 }
 
 enum ePrivateMatchStartState
@@ -2770,3 +2775,6 @@ enum eUIEvent
 
 // Just for script stuff
 const R1D_SCRIPT_MAX_COOP_PLAYERS = 32
+
+const MAP_CHANGE_PROMPT_PRESS = "#MAP_CHANGE_PRESS"
+const MAP_CHANGE_PROMPT_HOLD = "#MAP_CHANGE_HOLD"

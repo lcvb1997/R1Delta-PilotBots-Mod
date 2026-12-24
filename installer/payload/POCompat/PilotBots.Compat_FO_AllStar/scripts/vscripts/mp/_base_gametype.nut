@@ -3822,6 +3822,10 @@ function CodeCallback_GetWeaponDamageSourceId( weapon )
 		classname = "mp_titanability_smoke"
 	*/
 	
+	// Pilot Bots compat: AllStar's Northstar hover (mp_weapon_mega5) is not in eDamageSourceId: each of its hits
+	// was a script error. A weapon missing there counts as unknown damage.
+	if ( !( classname in getconsttable().eDamageSourceId ) )
+		return eDamageSourceId.unknown
 	local damageSourceInt = getconsttable().eDamageSourceId[ classname ]
 
 	Assert( damageSourceInt in damageSourceStrings, classname + " not added to damageSourceStrings table" )

@@ -35,8 +35,11 @@
 // 64 KiB holds 1023 slots while preserving the existing slot allocator.
 #define MEMORY_BLOCK_SIZE 0x10000
 
-// Max range for seeking a memory block. (= 1024MB)
-#define MAX_MEMORY_RANGE 0x40000000
+// Max range for seeking a memory block. (= 1792MB)
+// Pilot Bots: upstream uses 1024MB. In some Titanfall sessions nothing within 1GB of server.dll is free and
+// the bot hooks failed (MH_ERROR_MEMORY_ALLOC). A rel32 jump reaches 2GB; 256MB are left for the module itself
+// (RIP-relative operands in the copied prologue must still reach their data).
+#define MAX_MEMORY_RANGE 0x70000000
 
 // Memory protection flags to check the executable address.
 #define PAGE_EXECUTE_FLAGS \

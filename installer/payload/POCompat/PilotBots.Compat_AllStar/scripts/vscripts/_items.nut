@@ -838,7 +838,7 @@ function CreateR1DeltaItems()
 	CreateWeaponData( itemType.TITAN_SPECIAL, 		DEV_ENABLED,	25,		null, 	null, "mp_weapon_mega5", 				"../ui/menu/items/mod_icons/afterburners",				"../ui/menu/items/mod_icons/afterburners", "../ui/menu/items/mod_icons/afterburners", HideFromMenus )
 	CreateWeaponData( itemType.TITAN_PRIMARY, 		DEV_ENABLED,	50, 		null, 	null, "mp_weapon_mega6", 				"../ui/menu/items/titanweapon_minigun", null, null, HideFromMenus )
 	
-	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_DISABLED,	0, 	null, 								null, 	"mp_titanweapon_sniper",			"auto_rifle",			"#MOD_AUTORIFLE_NAME",				"#MOD_AUTORIFLE_DESC",				"#MOD_AUTORIFLE_LONGDESC",				0, 0, 0, 0, 0, 		"../ui/menu/items/mod_icons/accelerator_v2",	 		"../ui/menu/items/mod_icons/accelerator_v2" )
+	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	null, 								null, 	"mp_titanweapon_sniper",			"auto_rifle",			"#MOD_AUTORIFLE_NAME",				"#MOD_AUTORIFLE_DESC",				"#MOD_AUTORIFLE_LONGDESC",				0, 0, 0, 0, 0, 		"../ui/menu/items/mod_icons/accelerator_v2",	 		"../ui/menu/items/mod_icons/accelerator_v2" )
 
 	CheckBlackMarketModdedTitans()
 

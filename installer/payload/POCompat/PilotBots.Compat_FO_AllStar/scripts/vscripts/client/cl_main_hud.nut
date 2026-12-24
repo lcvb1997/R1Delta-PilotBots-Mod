@@ -222,8 +222,6 @@ function PilotMainHud( cockpit, player )
 	cockpit.s.coreFXHandle <- null
 
 	local scoreGroup = HudElementGroup( "scoreboardProgress" )
-	if ( GameRules.GetGameMode() == "cp" )
-		OnHardpointCockpitCreated( cockpit, panel, scoreGroup )
 
 	MainHud_InitScoreBars( mainVGUI, player, scoreGroup )
 
@@ -402,8 +400,6 @@ function TitanMainHud( cockpit, player )
 	MainHud_InitTargetHealthBars( cockpit, player )
 
 	local scoreGroup = HudElementGroup( "scoreboardProgress" )
-	if ( GameRules.GetGameMode() == "cp" )
-		OnHardpointCockpitCreated( cockpit, panel, scoreGroup )
 
 	MainHud_InitScoreBars( mainVGUI, player, scoreGroup )
 
@@ -4375,7 +4371,6 @@ function ServerCallback_RankedPlayEnabled()
 	InitRankedPanel( cockpitVGUI.s.scoreboardProgressBars, scoreGroup, rankedPanel, cockpit )
 }
 
-
 function CinematicEventFlagChanged( player )
 {
 	if ( player == GetLocalClientPlayer() )
@@ -4611,4 +4606,4 @@ function ToggleCockpitElementsVisibility()
 	else
 		cockpit.s.xpBarGroup.Hide()
 }
-Globalize( ToggleCockpitElementsVisibility )
+Globalize( ToggleCockpitElementsVisibility )

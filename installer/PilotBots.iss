@@ -10,10 +10,10 @@
 
 #define AppName "Pilot Bots para R1Delta"
 ; Mesma versao de native/src/version.h.
-#define AppVer "3.0.1"
+#define AppVer "3.1.0"
 ; Versao do R1Delta para a qual os scripts da mod e as compatibilidades foram feitos (os scripts sao arquivos
 ; do R1Delta com as mudancas dos bots; ver tambem installer\compat\build_compat.py --client-version).
-#define R1DeltaVer "5.1.2"
+#define R1DeltaVer "5.1.3"
 
 [Setup]
 AppId={{6B0C0E55-4F55-4C57-9D55-7B1C5B07B075}
@@ -571,30 +571,26 @@ begin
       Result := QuotedAfter(List[I], Name) = '1';
 end;
 
-{ Cada linha de ListFile e "caminho|sha1": todos os arquivos precisam existir em Dir com esse conteudo. }
+{ Cada linha de ListFile e "caminho|sha1": todos os arquivos precisam existir em Dir com esse conteudo. Quem confere e
+  o PilotBotsSetupHelper (--match), com CRLF lido como LF, do mesmo jeito que a pilotbots.dll: o AllStar baixado como
+  ZIP do GitHub e o clonado com git tem fins de linha diferentes. Count = numero de linhas da lista. }
 function MatchesFingerprint(const ListFile, Dir: String; var Count: Integer): Boolean;
 var
   L: TStringList;
-  I, P: Integer;
-  Rel: String;
+  I, Rc: Integer;
 begin
-  Result := True;
   Count := 0;
   L := TStringList.Create;
   try
     L.LoadFromFile(ListFile);
     for I := 0 to L.Count - 1 do
-    begin
-      P := Pos('|', L[I]);
-      if P = 0 then Continue;
-      Count := Count + 1;
-      Rel := Copy(L[I], 1, P - 1);
-      if not FileExists(Dir + Rel) or (CompareText(GetSHA1OfFile(Dir + Rel), Copy(L[I], P + 1, MaxInt)) <> 0) then
-        Result := False;
-    end;
+      if Pos('|', L[I]) > 0 then
+        Count := Count + 1;
   finally
     L.Free;
   end;
+  Result := Exec(ExpandConstant('{app}\PilotBotsSetupHelper.exe'), '--match "' + ListFile + '" "' + RemoveBackslash(Dir) + '"',
+                 '', SW_HIDE, ewWaitUntilTerminated, Rc) and (Rc = 0);
 end;
 
 { O AllStar e exatamente o usado nas mesclagens: os mesmos arquivos de script e texto, nenhum a mais. }

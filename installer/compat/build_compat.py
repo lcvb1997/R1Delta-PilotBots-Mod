@@ -20,18 +20,27 @@ usage: python -I build_compat.py --fo <FO addon> --allstar <AllStar checkout> --
                                  --rebased <AllStar merged onto the client> --merged <FO + AllStar merged>
                                  --client-version 5.1.2 --out <installer/payload/POCompat>
 """
-import argparse, hashlib, os, shutil, subprocess
+import argparse, hashlib, importlib.util, os, shutil, subprocess
+
+# next to this script (python -I leaves the script's folder out of the import path)
+_spec = importlib.util.spec_from_file_location("allstar_fixes", os.path.join(os.path.dirname(os.path.abspath(__file__)), "allstar_fixes.py"))
+allstar_fixes = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(allstar_fixes)
 
 ALLSTAR_TITLE = "R1Delta Titanfall1.5"
 FO_TITLE = "Aphelion's Frontier Overhaul"
 
 
 def norm(path):
-    return open(path, "rb").read().replace(b"\r\n", b"\n")
+    data = open(path, "rb").read().replace(b"\r\n", b"\n")
+    # a CR as the last byte too: a file without a final line break, converted to CRLF, ends in a lone CR
+    return data[:-1] if data.endswith(b"\r") else data
 
 
 def sha1(path):
-    return hashlib.sha1(open(path, "rb").read()).hexdigest()
+    # CRLF read as LF (and a final CR left out), as pilotbots.dll and PilotBotsSetupHelper --match do
+    # (native/src/compat_fingerprint.h): a GitHub ZIP and a git checkout with core.autocrlf have different line ends
+    return hashlib.sha1(norm(path)).hexdigest()
 
 
 def tracked(repo):
@@ -75,6 +84,8 @@ def main():
             client_copy.append(rel)
         else:
             copy(os.path.join(args.rebased, rel), os.path.join(as_dir, rel))
+    # AllStar's own bugs (allstar_fixes.py); a file of AllStar's own gets into the compat addon this way
+    fixed = allstar_fixes.apply(args.allstar, as_dir)
     addon_info(os.path.join(as_dir, "addoninfo.txt"), "Pilot Bots - AllStar fix",
                "R1.5Delta AllStar's copies of R1Delta files, brought up to this R1Delta version. Added by the Pilot Bots installer; keep it above AllStar in the addon list.")
 
@@ -83,6 +94,7 @@ def main():
     for rel in both:
         merged = os.path.join(args.merged, rel)
         copy(merged if os.path.exists(merged) else os.path.join(args.fo, rel), os.path.join(both_dir, rel))
+    fixed_both = allstar_fixes.apply(args.allstar, both_dir, existing_only=True)
     addon_info(os.path.join(both_dir, "addoninfo.txt"), "Pilot Bots - Frontier Overhaul + AllStar",
                "The files Frontier Overhaul and R1.5Delta AllStar both replace, merged so the two run together. Added by the Pilot Bots installer; keep it above both in the addon list.")
 
@@ -97,9 +109,9 @@ def main():
     write_list("fo.sha1", ["%s|%s" % (win(f), sha1(os.path.join(args.fo, f))) for f in both])
     write_list("compat.txt", ["client_version=" + args.client_version, "allstar_title=" + ALLSTAR_TITLE,
                               "fo_title=" + FO_TITLE])
-    print("Compat_AllStar: %d merged files, %d copied from the client" % (
-        sum(len(fs) for _, _, fs in os.walk(as_dir)) - 1, len(client_copy)))
-    print("Compat_FO_AllStar: %d files" % (sum(len(fs) for _, _, fs in os.walk(both_dir)) - 1))
+    print("Compat_AllStar: %d merged files, %d copied from the client, %d with AllStar fixes" % (
+        sum(len(fs) for _, _, fs in os.walk(as_dir)) - 1, len(client_copy), len(fixed)))
+    print("Compat_FO_AllStar: %d files, %d with AllStar fixes" % (sum(len(fs) for _, _, fs in os.walk(both_dir)) - 1, len(fixed_both)))
 
 
 if __name__ == "__main__":

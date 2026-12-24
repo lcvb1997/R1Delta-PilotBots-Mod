@@ -202,6 +202,18 @@ catch ( e )
 	return
 }
 
+// Learning data (mp/_pilotbots_learning.nut) and the strategist that reads it (mp/_pilotbots_strategist.nut,
+// used by captains). Their own try, so a problem in them never stops the bots.
+try
+{
+	IncludeFile( "mp/_pilotbots_learning" )
+	IncludeFile( "mp/_pilotbots_strategist" )
+}
+catch ( e )
+{
+	PilotBots_Log( "ERROR loading the learning script (bots unaffected): " + e )
+}
+
 //---------------------------------------------------------
 // Convars the stock scripts check for bots
 //---------------------------------------------------------
@@ -243,6 +255,10 @@ catch ( e )
 			spawnPoint = FindStartSpawnPoint( player, false )
 		if ( !spawnPoint )
 			spawnPoint = FindSpawnPoint( player, false )
+		// A bot searches once per respawn, so it never waits out the relaxed rules below: with no safe
+		// spawn it came back where it died (Box: flung out of the map, killed, back out there, again).
+		if ( !spawnPoint )
+			spawnPoint = PilotBots_RelaxedSpawnPoint( player, false, spawnDataIndex, true )
 		player.s.pilotBotsSpawnPoint <- spawnPoint
 		player.s.pilotBotsSpawnTime <- Time()
 	}
@@ -274,7 +290,8 @@ const PILOTBOTS_SPAWN_RETRY_GAP = 1.0		// a search this long after the last fail
 ::PilotBots_Orig_FindSpawnPoint <- FindSpawnPoint
 ::PilotBots_Orig_FindStartSpawnPoint <- FindStartSpawnPoint
 
-::PilotBots_RelaxedSpawnPoint <- function( player, isTitan, spawnDataIndex )
+// noWait: no waiting, the loosest rule at once (a bot, which does not retry).
+::PilotBots_RelaxedSpawnPoint <- function( player, isTitan, spawnDataIndex, noWait = false )
 {
 	if ( !IsValid( player ) )
 		return null
@@ -296,12 +313,16 @@ const PILOTBOTS_SPAWN_RETRY_GAP = 1.0		// a search this long after the last fail
 	}
 
 	local now = Time()
-	if ( !( "pilotBotsSpawnFailSince" in player.s ) || now - player.s.pilotBotsSpawnFailLast > PILOTBOTS_SPAWN_RETRY_GAP )
-		player.s.pilotBotsSpawnFailSince <- now
-	player.s.pilotBotsSpawnFailLast <- now
-	local waited = now - player.s.pilotBotsSpawnFailSince
-	if ( waited < PILOTBOTS_SPAWN_RELAX_VISIBLE )
-		return null
+	local waited = PILOTBOTS_SPAWN_RELAX_ANY
+	if ( !noWait )
+	{
+		if ( !( "pilotBotsSpawnFailSince" in player.s ) || now - player.s.pilotBotsSpawnFailLast > PILOTBOTS_SPAWN_RETRY_GAP )
+			player.s.pilotBotsSpawnFailSince <- now
+		player.s.pilotBotsSpawnFailLast <- now
+		waited = now - player.s.pilotBotsSpawnFailSince
+		if ( waited < PILOTBOTS_SPAWN_RELAX_VISIBLE )
+			return null
+	}
 
 	local team = player.GetTeam()
 	local best = null
@@ -327,8 +348,9 @@ const PILOTBOTS_SPAWN_RETRY_GAP = 1.0		// a search this long after the last fail
 	if ( best == null )
 		return null
 
-	PilotBots_Log( "no safe spawn for " + player.GetPlayerName() + format( " after %.1f s", waited ) + ( isTitan ? " (titan)" : "" ) + ": using " + best.GetClassname() + " anyway" )
-	delete player.s.pilotBotsSpawnFailSince
+	PilotBots_Log( "no safe spawn for " + player.GetPlayerName() + ( noWait ? " (bot)" : format( " after %.1f s", waited ) ) + ( isTitan ? " (titan)" : "" ) + ": using " + best.GetClassname() + " anyway" )
+	if ( "pilotBotsSpawnFailSince" in player.s )
+		delete player.s.pilotBotsSpawnFailSince
 	best.s.lastUsedTime = now
 	player.SetLastSpawnPoint( best )
 	return best
@@ -369,7 +391,31 @@ const PILOTBOTS_SPAWN_RETRY_GAP = 1.0		// a search this long after the last fail
 		thread PilotBots_SpawnAfterConnect( player )
 		return false
 	}
+	// Still dissolving (War Games, training: mp/_simulation.nut): a bot respawned before the dissolve ends is
+	// killed by it, so it waits.
+	if ( IsManagedBot( player ) && "pilotBotsDissolveEnd" in player.s && Time() < player.s.pilotBotsDissolveEnd )
+	{
+		thread PilotBots_RespawnAfterDissolve( player, rematchOrigin )
+		return false
+	}
 	return PilotBots_Orig_DecideRespawnPlayer( player, rematchOrigin )
+}
+
+::PilotBots_RespawnAfterDissolve <- function( player, rematchOrigin )
+{
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "Disconnected" )
+	local delay = player.s.pilotBotsDissolveEnd - Time()
+	if ( "BotTestLog" in getroottable() )
+		BotTestLog( player.GetPlayerName() + format( " respawn waits %.1f s for the dissolve", delay ) )
+	if ( delay > 0.0 )
+		wait delay
+	// (A round restart or a wave spawn may have brought it back meanwhile.)
+	if ( IsAlive( player ) || player.isSpawning )
+		return
+	PilotBots_Orig_DecideRespawnPlayer( player, rematchOrigin )
+	if ( "BotTestLog" in getroottable() )
+		BotTestLog( player.GetPlayerName() + " respawned after the dissolve, alive " + IsAlive( player ) )
 }
 
 ::PilotBots_SpawnAfterConnect <- function( player )
