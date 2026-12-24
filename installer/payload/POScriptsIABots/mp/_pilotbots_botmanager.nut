@@ -79,8 +79,8 @@ function main()
 	}
 
 	// Bots spawn as pilots and call titans themselves (ShouldSpawnAsTitan answers !PilotBot for bots).
-	// Titan Brawl is titans only: there they spawn in one like everybody else.
-	if ( GameRules.GetGameMode() == TITAN_BRAWL )
+	// Titan Brawl and the modes like it are titans only: there they spawn in one like everybody else.
+	if ( IsBotTitanOnlyMode() )
 		FlagClear( "PilotBot" )
 	else
 		FlagSet( "PilotBot" )
@@ -180,9 +180,43 @@ function BotManagerEnabledForMode()
 		case CAPTURE_POINT:
 		case COOPERATIVE:
 		case TITAN_BRAWL:
+		// (The names, not the constants: a mod's own older _consts.nut may not have them.)
+		case "ps":				// Pilot Skirmish
+		case "lf":				// Live Fire
+		case "ttdm_turbo":		// Titan Brawl Turbo
+		case "ttdm_auto":		// Titan Brawl Auto
+		case "ffa":				// Free For All, and the modes built on it:
+		case "gg":				// Gun Game
+		case "bce":				// Burn Card Escalation
+		case "tffa":			// Titan Free For All
+		case "tffa_turbo":		// Titan Free For All Turbo
+			return true
+		case "fireteam":		// Attrition Fireteam: four teams of three
+		case "wffa":			// Wingman FFA: eight teams of two
+			return PilotBots_IsMultiTeam()
+	}
+	return false
+}
+
+function IsBotTitanOnlyMode()
+{
+	switch ( GameRules.GetGameMode() )
+	{
+		case TITAN_BRAWL:
+		case "ttdm_turbo":
+		case "ttdm_auto":
+		case "tffa":
+		case "tffa_turbo":
 			return true
 	}
 	return false
+}
+
+// Live Fire, a round under way: whoever comes in now has missed it (one life a round; a player who still
+// hasn't spawned after the first seconds is eliminated). Bots come in between rounds.
+function IsBotRoundClosed()
+{
+	return GameRules.GetGameMode() == "lf" && GetGameState() == eGameState.Playing
 }
 
 function IsManagedBot( player )
@@ -228,7 +262,11 @@ function GetDesiredBotCount( humanCount, slotHumans )
 	// and no slot is kept open for another human to join.
 	local fullFill = "GetRandomPilotName" in getroottable()
 	local reserved = ( GameRules.GetGameMode() == COOPERATIVE || fullFill ) ? 0 : 1
-	local room = GetCurrentPlaylistVarInt( "max players", 12 ) - reserved - max( humanCount, slotHumans )
+	local maxPlayers = GetCurrentPlaylistVarInt( "max players", 12 )
+	// Fireteam and Wingman FFA: never more players than their teams hold.
+	if ( PilotBots_IsMultiTeam() )
+		maxPlayers = min( maxPlayers, GetMultiTeamCount() * GetMultiTeamSize() )
+	local room = maxPlayers - reserved - max( humanCount, slotHumans )
 
 	// A private match where the setting was never applied gets the menu's default.
 	local count = GetCurrentPlaylistVarInt( "bot_count", -1 )
@@ -347,8 +385,8 @@ function BotReconcileThread()
 	// The kick goes through the command buffer, so the team counts don't drop until later: keep our
 	// own, or two humans joining at once (one per team) would both take a bot off the same team.
 	local teamCounts = {}
-	teamCounts[ TEAM_IMC ] <- GetTeamPlayerCount( TEAM_IMC )
-	teamCounts[ TEAM_MILITIA ] <- GetTeamPlayerCount( TEAM_MILITIA )
+	foreach ( team in GetBotTeams() )
+		teamCounts[ team ] <- PilotBots_IsMultiTeam() ? GetPlayerArrayOfTeam( team ).len() : GetTeamPlayerCount( team )
 	local countChanged = bots.len() != desiredBots
 	while ( bots.len() > desiredBots )
 	{
@@ -359,6 +397,10 @@ function BotReconcileThread()
 			teamCounts[ team ]--
 		RemoveManagedBot( bot )
 	}
+
+	// Live Fire: missing bots wait for the next round (its Prematch queues a reconcile).
+	if ( bots.len() < desiredBots && IsBotRoundClosed() )
+		return
 
 	for ( local count = bots.len(); count < desiredBots; count++ )
 	{
@@ -372,6 +414,11 @@ function BotReconcileThread()
 		return
 	}
 	file.createRetries = 0
+	if ( countChanged && ( "PilotBots_RefreshAutoTitans" in getroottable() ) )
+	{
+		try { PilotBots_RefreshAutoTitans() }
+		catch ( e ) { printt( "BotManager: Titan Brawl Auto roster refresh failed:", e ) }
+	}
 
 	if ( !countChanged && !BotCaptainSwap( bots ) )
 		RebalanceBotTeams( bots )
@@ -382,7 +429,9 @@ function BotReconcileThread()
 // one in on the smaller team (GetTeamNeedingPlayer): 6 vs 5 again. Living bots are left alone.
 function RebalanceBotTeams( bots )
 {
-	if ( GameRules.GetGameMode() == COOPERATIVE )
+	// (Nor with no teams to even out, where leaving would also cost the bot its score, nor with more than two.
+	// Live Fire: mid-round the replacement couldn't come in.)
+	if ( GameRules.GetGameMode() == COOPERATIVE || PilotBots_IsFFA() || PilotBots_IsMultiTeam() || IsBotRoundClosed() )
 		return
 
 	local imcCount = GetTeamPlayerCount( TEAM_IMC )
@@ -445,8 +494,24 @@ function AnyHumanDead()
 	return false
 }
 
+// The teams players can be on in this mode.
+function GetBotTeams()
+{
+	return PilotBots_IsMultiTeam() ? GetMultiTeams() : [ TEAM_IMC, TEAM_MILITIA ]
+}
+
 function GetTeamNeedingPlayer()
 {
+	// Fireteam / Wingman FFA: the team the mode would give a player who joins now (Fireteam: the emptiest,
+	// Wingman FFA: the first with room, so a human alone gets a wingman). BotCreate puts the bot on it and
+	// the mode keeps whoever arrives on one of its teams.
+	if ( PilotBots_IsMultiTeam() )
+	{
+		local counts = {}
+		foreach ( team in GetMultiTeams() )
+			counts[ team ] <- GetPlayerArrayOfTeam( team ).len()
+		return PickMultiTeam( counts )
+	}
 	// Frontier Defense: one team of players (level.nv.attackingTeam), the other side is the AI waves.
 	if ( GameRules.GetGameMode() == COOPERATIVE )
 		return level.nv.attackingTeam
@@ -458,16 +523,28 @@ function GetTeamNeedingPlayer()
 // teamCounts: players per team, minus the bots already being kicked this pass.
 function ChooseBotToRemove( bots, teamCounts )
 {
-	local imcCount = teamCounts[ TEAM_IMC ]
-	local militiaCount = teamCounts[ TEAM_MILITIA ]
-	local preferredTeam = imcCount >= militiaCount ? TEAM_IMC : TEAM_MILITIA
+	local biggest = 0
+	foreach ( team, count in teamCounts )
+		biggest = max( biggest, count )
+	// (Even: off the IMC, as always.)
+	local preferredTeam = null
+	foreach ( team in GetBotTeams() )
+	{
+		if ( preferredTeam == null && teamCounts[ team ] == biggest )
+			preferredTeam = team
+	}
+	local wingmen = GameRules.GetGameMode() == "wffa"
 
 	local best = null
 	local bestScore = -1
 	foreach ( bot in bots )
 	{
 		local score = 0
-		if ( bot.GetTeam() == preferredTeam )
+		local team = bot.GetTeam()
+		// Wingman FFA: a bot on its own first, then one of a pair of bots, a human's wingman last.
+		if ( wingmen )
+			score += TeamHasHuman( team ) ? 0 : ( ( team in teamCounts ) && teamCounts[ team ] <= 1 ? 8 : 4 )
+		else if ( team == preferredTeam )
 			score += 4
 		if ( !IsAlive( bot ) )
 			score += 2
@@ -553,7 +630,7 @@ function AdoptOrphanBots()
 		if ( !player.IsBot() || player in level.managedBots )
 			continue
 		local team = player.GetTeam()
-		if ( team != TEAM_IMC && team != TEAM_MILITIA )
+		if ( !ArrayContains( GetBotTeams(), team ) )
 			continue
 		level.managedBots[ player ] <- true
 		local text = "BotManager: adopted unmanaged bot '" + player.GetPlayerName() + "' (team " + team
@@ -595,6 +672,9 @@ function PickRandom( array )
 function GenerateBotName( team )
 {
 	local useFrontierNames = "GetRandomPilotName" in getroottable()
+	// (It only knows the two teams.)
+	if ( team != TEAM_IMC && team != TEAM_MILITIA )
+		team = RandomInt( 2 ) == 0 ? TEAM_IMC : TEAM_MILITIA
 	local name = useFrontierNames ? GetRandomPilotName( team ) : GenerateAnyBotName()
 	for ( local attempt = 0; attempt < 10 && !BotNameAvailable( name ); attempt++ )
 		name = useFrontierNames ? GetRandomPilotName( team ) : GenerateAnyBotName()

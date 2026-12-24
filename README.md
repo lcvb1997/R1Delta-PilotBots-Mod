@@ -31,7 +31,7 @@ The installer is available in English, Portuguese, Russian and Chinese.
 - **Scripts**: the bot brain (`mp/_pilotbots_ai.nut`, `mp/_pilotbots_botmanager.nut`), loaded by R1Delta autorun scripts
   (`autorun/sv_pilotbots*.nut`) that hook into the match without editing the game's own scripts.
 - **Learning**: what bots learn about each map and each player (`mp/_pilotbots_learning.nut`, used by captains through
-  `mp/_pilotbots_strategist.nut`) is kept in `%LOCALAPPDATA%\PilotBots\learning`. Uninstalling leaves it there; delete
+  `mp/_pilotbots_strategist.nut`) and which tactics work in each mode (`mp/_pilotbots_tactics.nut`) is kept in `%LOCALAPPDATA%\PilotBots\learning`. Uninstalling leaves it there; delete
   the folder to reset it.
 - **Frontier Overhaul and R1.5Delta AllStar**: both addons replace whole game script files. AllStar's copies predate
   R1Delta 5.1.3, and the two addons replace 25 of the same files, so neither runs as released next to the other. When
@@ -70,6 +70,38 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
   to `%LOCALAPPDATA%\PilotBots\learning`, outside the game and install folders, so it is kept through Pilot Bots
   updates, reinstalls and R1Delta updates. Older matches count a little less after each new one. Delete that folder to
   start over.
+- **Bots in 11 more modes:** Pilot Skirmish, Live Fire, Titan Brawl Turbo, Titan Brawl Auto, Attrition Fireteam, Free For
+  All, Gun Game, Burn Card Escalation, Titan Free For All, Titan Free For All Turbo and Wingman FFA. In Free For All and
+  its variants every bot fights for itself. In Fireteam bots spread over the four teams, and in Wingman FFA a player
+  gets a bot as wingman. In Titan Brawl Auto bots take the places of the mode's NPC titans. In Live Fire a missing bot
+  comes in at the start of the next round.
+- **Bots learn when to attack and when to fall back:** hurt or outnumbered, a bot now decides whether to press on or back
+  off, and stays away until it has recovered (less often and for less time in team modes such as Attrition). Titans also pull out of a
+  duel they are losing to get their shield back. Each decision is followed for a few seconds and its outcome (a kill,
+  survival, death) is remembered, so the bots lean towards what has been working in that mode, and avoid retreating to
+  places where they keep dying. They keep trying every option, remember what works against
+  each player, and change their answer right after that player kills them with it or sees it several times in a row. Low lethality bots go by it much less.
+- **Bots respect dangerous NPCs:** a lone grunt is still an easy kill, but against a group of grunts or spectres, a grunt
+  captain with company, an NPC pilot, a combat drone or a gunship, bots on foot fight from weapon range and cover, throw
+  grenades at NPC pilots and back off when they are losing. The higher the AI lethality, the fewer NPCs it takes. They
+  still push in sometimes, and learn which works better. Shot by a drone or gunship, they now turn on it instead of on
+  its hidden gun.
+- **Better retreats:** a bot backing off on foot goes for the nearest spot the enemy can't see, instead of running far away
+  across the open, shoots back when that spot is a way off, and waits there reloading. Cloak is kept for the retreat, and
+  the Hologram covers it more often; a bot that sends one in a fight keeps fighting.
+- **Bots finish the fights they can win:** a hurt bot no longer drops a duel just for being hurt. It weighs both healths,
+  who is aiming at whom, who is reloading and who else is there, and only backs off when it is losing and has cover close
+  by. If the fight turns while it backs off, it goes back in.
+- **Titans mind the pits:** bot titans (captains too) look along their dashes, under the sides of the hull and where they
+  are sliding, and go round a pit such as the one in the middle of War Games.
+- **Kill replays in first person:** when a bot kills you, the replay now shows it through the bot's eyes, following its aim,
+  with the cockpit when it is in a titan. Before, a first-person replay of a bot showed it live, after the kill. **F4**
+  changes the camera: first person, first person with the shots drawn by the mod (host only), or third person, now at the
+  right height for titans. The replays of human killers work as before.
+- **Smarter Cloak, Hologram and snipers:** bots can cloak to sneak up on a pilot who hasn't seen them, holding fire until
+  close, and send Frontier Overhaul's Hologram ahead or behind them while they take another way. With a Kraber or
+  Longbow they keep their distance, prefer high spots and can move after shooting. When to do each, and from how far to
+  snipe, is learned the same way.
 - **Captains use what was learned:** a captain that comes in against a player it knows adapts to that player. A player
   who stays still gets flanked, a very mobile player faces a more careful captain, and anyone else gets pushed. The
   captain keeps to the range where that player wins the fewest fights, and hunts where that player was seen during this
@@ -436,7 +468,7 @@ antes ou depois do Pilot Bots.
 **Limitações:** só funciona ao hospedar pelo cliente (sem efeito no `R1Delta_DS.exe`). Alguns arquivos oficiais
 ainda são substituídos (feitos sobre o R1Delta 5.1.3); o resto entra por scripts autorun, sem alterar o jogo.
 
-**Memória dos bots:** o que os bots aprendem sobre cada mapa e cada jogador fica em `%LOCALAPPDATA%\PilotBots\learning`.
+**Memória dos bots:** o que os bots aprendem sobre cada mapa, cada jogador e cada modo fica em `%LOCALAPPDATA%\PilotBots\learning`.
 A desinstalação não apaga essa pasta; apague-a para zerar a memória.
 
 **Novidades da 3.1.0:** requer o **R1Delta 5.1.3**. A atualização do R1Delta tira a mod (troca a pasta do cliente):
@@ -455,6 +487,38 @@ rode o instalador de novo.
   2 minutos e no fim da partida em `%LOCALAPPDATA%\PilotBots\learning`, fora das pastas do jogo e da instalação, então
   continua lá depois de atualizar o Pilot Bots, reinstalar ou atualizar o R1Delta. As partidas antigas pesam um pouco
   menos a cada partida nova. Apague a pasta para começar do zero.
+- **Bots em mais 11 modos:** Pilot Skirmish, Live Fire, Titan Brawl Turbo, Titan Brawl Auto, Attrition Fireteam, Free For
+  All, Gun Game, Burn Card Escalation, Titan Free For All, Titan Free For All Turbo e Wingman FFA. No Free For All e nas
+  variantes, cada bot luta por si. No Fireteam os bots se dividem entre os quatro times, e no Wingman FFA o jogador ganha
+  um bot como parceiro. No Titan Brawl Auto os bots ocupam o lugar dos Titãs NPC do modo. No Live Fire, um bot que falta
+  entra no começo da rodada seguinte.
+- **Os bots aprendem quando atacar e quando recuar:** ferido ou em desvantagem numérica, o bot agora decide se insiste ou
+  recua, e fica longe até se recuperar (menos vezes e por menos tempo nos modos de time, como o Attrition). Os Titãs também saem de um duelo
+  que estão perdendo para recuperar o escudo. Cada decisão é acompanhada por alguns segundos e o resultado (abate,
+  sobrevivência, morte) fica na memória, então os bots pendem para o que vem dando certo naquele modo e evitam recuar
+  para lugares onde vivem morrendo. Eles nunca param de testar todas as opções, lembram o que funciona contra cada jogador
+  e mudam de resposta logo depois que esse jogador os mata com ela ou a vê várias vezes seguidas. Bots de letalidade baixa seguem isso bem menos.
+- **Bots respeitam NPCs perigosos:** um grunt sozinho continua sendo alvo fácil, mas contra um grupo de grunts ou spectres,
+  um capitão de grunts acompanhado, um piloto NPC, um drone de combate ou uma gunship, os bots a pé lutam na distância da
+  arma e com cobertura, jogam granada em pilotos NPC e recuam quando estão perdendo. Quanto maior a letalidade da IA, menos
+  NPCs são necessários. Às vezes eles ainda avançam, e aprendem o que funciona melhor. Quando um drone ou uma gunship atira,
+  eles agora miram nele, e não na arma escondida dele.
+- **Recuo melhor:** o bot que recua a pé vai para o ponto mais próximo que o inimigo não vê, em vez de correr para longe em
+  campo aberto, atira de volta quando esse ponto está longe e espera lá, recarregando. O Cloak fica guardado para o recuo e
+  o Holograma o cobre com mais frequência; quem usa o Holograma no meio da luta continua lutando.
+- **Os bots terminam as lutas que podem vencer:** um bot ferido não larga mais um duelo só por estar ferido. Ele compara as
+  duas vidas, quem está mirando em quem, quem está recarregando e quem mais está na luta, e só recua quando está perdendo e
+  tem cobertura por perto. Se a luta vira enquanto ele recua, ele volta para ela.
+- **Titãs evitam os buracos:** os Titãs dos bots (capitães também) olham o caminho do dash, os lados do casco e para onde
+  estão deslizando, e contornam buracos como o do meio do War Games.
+- **Replay da morte em 1ª pessoa:** quando um bot te mata, o replay agora mostra a cena pelos olhos dele, seguindo a mira, e
+  com o cockpit quando ele está de Titã. Antes, o replay de um bot em 1ª pessoa mostrava o bot ao vivo, depois da morte.
+  **F4** troca a câmera: 1ª pessoa, 1ª pessoa com os tiros desenhados pelo mod (só para o host) ou 3ª pessoa, agora na
+  altura certa para Titãs. O replay de quem foi morto por outro jogador funciona como antes.
+- **Cloak, Holograma e snipers mais espertos:** os bots podem usar o Cloak para se aproximar de um piloto que não os viu,
+  sem atirar até chegar perto, e mandar o Holograma do Frontier Overhaul na frente ou atrás enquanto vão por outro lado.
+  Com a Kraber ou a Longbow eles mantêm distância, preferem lugares altos e podem mudar de lugar depois de atirar. Quando
+  fazer cada coisa, e de que distância atirar, é aprendido do mesmo jeito.
 - **Os Capitães usam o que foi aprendido:** um Capitão que entra contra um jogador que ele conhece se adapta a esse
   jogador. Quem fica parado é flanqueado, um jogador muito móvel enfrenta um Capitão mais cauteloso, e os outros são
   pressionados. O Capitão luta na distância em que esse jogador menos ganha e caça onde ele foi visto nesta partida e

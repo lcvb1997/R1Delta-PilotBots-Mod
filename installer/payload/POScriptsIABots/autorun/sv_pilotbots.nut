@@ -176,6 +176,60 @@ if ( !( "SurvivalRing_FilterSpawnpoints" in getroottable() ) )
 	PilotBots_Log( "survival ring spawn filter missing (old mp/_mapspawn_mp.nut, probably an older Frontier Overhaul): pass-through installed" )
 }
 
+// Modes without two teams. In Free For All and the modes built on it (Gun Game, Burn Card Escalation, Titan
+// Free For All) the players stay on the IMC and the Militia but all of them are enemies; Fireteam and Wingman
+// FFA have four and eight teams. Told by the mode's name, once: the game's IsFFABased reads a network variable
+// that the mode sets while it starts.
+::PilotBots_FFAMode <- false
+switch ( GameRules.GetGameMode() )
+{
+	case "ffa":
+	case "gg":
+	case "bce":
+	case "tffa":
+	case "tffa_turbo":
+		::PilotBots_FFAMode = true
+		break
+}
+::PilotBots_MultiTeamMode <- ( GameRules.GetGameMode() == "fireteam" || GameRules.GetGameMode() == "wffa" )
+	&& ( "GetMultiTeams" in getroottable() ) && ( "PickMultiTeam" in getroottable() )
+
+::PilotBots_IsFFA <- function()
+{
+	return PilotBots_FFAMode
+}
+
+::PilotBots_IsMultiTeam <- function()
+{
+	return PilotBots_MultiTeamMode
+}
+
+// Can these two hurt each other? Used by every bot script instead of comparing teams.
+::PilotBots_AreEnemies <- function( entA, entB )
+{
+	if ( !IsValid( entA ) || !IsValid( entB ) || entA == entB )
+		return false
+	if ( !PilotBots_IsFFA() )
+		return entA.GetTeam() != entB.GetTeam()
+	if ( entA.IsPlayer() && entB.IsPlayer() )
+		return true
+	// Titans, grenades and the like belong to a player.
+	if ( "GetEntityOwningPlayer" in getroottable() )
+	{
+		local ownerA = null
+		local ownerB = null
+		try
+		{
+			ownerA = GetEntityOwningPlayer( entA )
+			ownerB = GetEntityOwningPlayer( entB )
+		}
+		catch ( e ) {}
+		if ( IsValid( ownerA ) && IsValid( ownerB ) )
+			return ownerA != ownerB
+	}
+	return entA.GetTeam() != entB.GetTeam()
+}
+
 try
 {
 	PilotBots_RemoveOlderBotScripts()
@@ -203,10 +257,11 @@ catch ( e )
 }
 
 // Learning data (mp/_pilotbots_learning.nut) and the strategist that reads it (mp/_pilotbots_strategist.nut,
-// used by captains). Their own try, so a problem in them never stops the bots.
+// used by captains) or turns it into odds (mp/_pilotbots_tactics.nut, every bot). Their own try, so a problem in them never stops the bots.
 try
 {
 	IncludeFile( "mp/_pilotbots_learning" )
+	IncludeFile( "mp/_pilotbots_tactics" )
 	IncludeFile( "mp/_pilotbots_strategist" )
 }
 catch ( e )
@@ -540,22 +595,182 @@ if ( GameRules.GetGameMode() == COOPERATIVE )
 //---------------------------------------------------------
 // Kill replays
 //---------------------------------------------------------
-// Seen through a bot's eyes the replay has no muzzle flash or tracers (first-person weapon effects
-// are predicted by the shooter's client, and a bot has none). The engine only uses the third-person
-// replay camera (as for grunts, spectres and auto-titans) when the view entity is not a player, so a
-// bot's kill replays through an invisible non-player proxy riding along with it. Without one, the
-// replay falls back to the victim's eyes.
+// Only for bot killers; the replay of a human killer is the game's own. Each human picks the camera with F4
+// (autorun/cl_pilotbots_replay.nut) or in the chat (!cam 1 / 2 / 3; the chat callback doesn't fire on every server):
+//   1 = first person through the bot's eyes. See PilotBots_SetReplayClock.
+//   2 = the same, with the shots the client can see drawn by autorun/cl_pilotbots_replay.nut (host's own game only).
+//   3 = third person: the engine only uses that camera (as for grunts, spectres and auto-titans) when the view
+//       entity is not a player, so the bot replays through an invisible proxy riding along with it.
+::PilotBots_ReplayCamDefault <- 1
+
+// Through a player's eyes, the engine finds each recorded frame by that player's own clock (saved with every
+// frame, so that the replay shows what the killer saw with their ping): killReplay_lagCompensate. A bot has no
+// client and its clock stays 0, so the search always ended on the newest frame and the "replay" showed the bot
+// live, after the kill. Off, frames are found by the server's clock, which is what a bot plays by. Only switched
+// off for a bot's replay; a human killer's replay switches it back on.
+::PilotBots_SetReplayClock <- function( killerIsBot )
+{
+	ServerCommand( "killReplay_lagCompensate " + ( killerIsBot ? 0 : 1 ) )
+}
+
+const PB_REPLAY_TRACK_STEP	= 0.2		// seconds between two recorded aims
+const PB_REPLAY_TRACK_KEEP	= 80		// recorded aims per bot (16 seconds)
+
+
+// [ time, pitch, yaw, clip, origin ]
+::PilotBots_ReplayTrackThink <- function()
+{
+	while ( true )
+	{
+		wait PB_REPLAY_TRACK_STEP
+		foreach ( bot in GetPlayerArray() )
+		{
+			if ( !IsValid( bot ) || !bot.IsBot() || !IsAlive( bot ) )
+				continue
+			try
+			{
+				if ( !( "pilotBotsTrack" in bot.s ) )
+					bot.s.pilotBotsTrack <- []
+				local weapon = bot.GetActiveWeapon()
+				local clip = IsValid( weapon ) ? weapon.GetWeaponPrimaryClipCount() : -1
+				local angles = bot.EyeAngles()
+				bot.s.pilotBotsTrack.append( [ Time(), angles.x, angles.y, clip, bot.GetOrigin() ] )
+				if ( bot.s.pilotBotsTrack.len() > PB_REPLAY_TRACK_KEEP )
+					bot.s.pilotBotsTrack.remove( 0 )
+			}
+			catch ( e ) {}
+		}
+	}
+}
+
+thread PilotBots_ReplayTrackThink()
+
+// Logs where the bot really aimed during the replayed seconds. "to victim" is the yaw towards the place the
+// victim died.
+::PilotBots_LogReplayTrack <- function( bot, victimOrigin, timeOfDeath, beforeTime )
+{
+	bot.EndSignal( "OnDestroy" )
+	wait 3.0
+	if ( !( "pilotBotsTrack" in bot.s ) )
+		return
+	PilotBots_Log( format( "kill replay, server: killer %s, death at %.1f, replay from %.1f", bot.GetPlayerName(), timeOfDeath.tofloat(), ( timeOfDeath - beforeTime ).tofloat() )
+		+ ", killReplay_lagCompensate " + PilotBots_Orig_GetConVarInt( "killReplay_lagCompensate" ) )
+	local line = ""
+	local count = 0
+	foreach ( rec in bot.s.pilotBotsTrack )
+	{
+		if ( rec[0] < timeOfDeath - beforeTime || rec[0] > timeOfDeath + 1.0 )
+			continue
+		local to = victimOrigin - rec[4]
+		line += format( " [%.1f p%.0f y%.0f clip %d at %.0f %.0f %.0f, to victim y%.0f]", rec[0].tofloat(), rec[1].tofloat(), rec[2].tofloat(),
+			rec[3].tointeger(), rec[4].x.tofloat(), rec[4].y.tofloat(), rec[4].z.tofloat(), to.GetAngles().y.tofloat() )
+		count++
+		if ( count % 6 == 0 )
+		{
+			PilotBots_Log( "kill replay, server:" + line )
+			line = ""
+		}
+	}
+	if ( line != "" )
+		PilotBots_Log( "kill replay, server:" + line )
+}
+
+::PilotBots_ReplayCam <- function( player )
+{
+	return ( "pilotBotsReplayCam" in player.s ) ? player.s.pilotBotsReplayCam : PilotBots_ReplayCamDefault
+}
+
 ::PilotBots_Orig_PlayerWatchesKillReplay <- PlayerWatchesKillReplay
 
 ::PlayerWatchesKillReplay <- function( player, attacker, attackerViewIndex, timeSinceAttackerSpawned, timeOfDeath, beforeTime, replayTracker, checkMinTime )
 {
+	local mode = 0
 	if ( IsValid( attacker ) && attacker.IsPlayer() && attacker.IsBot() )
 	{
-		local proxy = PilotBots_GetReplayProxy( attacker )
-		attackerViewIndex = proxy ? proxy.GetIndexForEntity() : player.GetIndexForEntity()
+		mode = PilotBots_ReplayCam( player )
+		if ( mode == 3 )
+		{
+			local proxy = PilotBots_GetReplayProxy( attacker )
+			attackerViewIndex = proxy ? proxy.GetIndexForEntity() : player.GetIndexForEntity()
+		}
+		else if ( !player.IsBot() )
+		{
+			PilotBots_SetReplayClock( true )
+			thread PilotBots_LogReplayTrack( attacker, player.GetOrigin(), timeOfDeath, beforeTime )
+		}
 	}
+	else if ( !player.IsBot() && IsValid( attacker ) && attacker.IsPlayer() )
+		PilotBots_SetReplayClock( false )
+	if ( !player.IsBot() && "PilotBotsBannerPost" in getroottable() )
+		PilotBotsBannerPost( "replay|" + mode + "|" + player.GetPlayerName() )
 	return PilotBots_Orig_PlayerWatchesKillReplay( player, attacker, attackerViewIndex, timeSinceAttackerSpawned, timeOfDeath, beforeTime, replayTracker, checkMinTime )
 }
+
+::PilotBots_SetReplayCam <- function( player, mode )
+{
+	player.s.pilotBotsReplayCam <- mode
+	local names = [ "", "1st person", "1st person, drawn shots", "3rd person" ]
+	SendHudMessage( player, "Kill replay camera: " + names[ mode ], -1, 0.3, 255, 200, 80, 255, 0.2, 3.0, 0.5 )
+	PilotBots_Log( "kill replay camera of " + player.GetPlayerName() + ": " + mode )
+}
+
+// F4: third person, first person, first person with drawn shots, and around again.
+function PilotBots_ClientCommand_ReplayCam( player, ... )
+{
+	if ( IsValid( player ) && !player.IsBot() )
+		PilotBots_SetReplayCam( player, ( PilotBots_ReplayCam( player ) % 3 ) + 1 )
+	return true
+}
+AddClientCommandCallback( "PilotBotsReplayCam", PilotBots_ClientCommand_ReplayCam )
+
+function PilotBots_OnReplayCamChat( playerIndex, msg, isTeamChat )
+{
+	local at = msg.find( "!cam" )
+	if ( at == null )
+		return msg
+
+	local mode = 0
+	foreach ( digit in [ 1, 2, 3 ] )
+	{
+		if ( msg.find( "" + digit, at ) != null )
+			mode = digit
+	}
+
+	// Entity index, or the client slot (one less).
+	local player = null
+	foreach ( index in [ playerIndex, playerIndex + 1 ] )
+	{
+		local ent = GetEntByIndex( index )
+		if ( player == null && IsValid( ent ) && ent.IsPlayer() && !ent.IsBot() )
+			player = ent
+	}
+	if ( player == null )
+	{
+		PilotBots_Log( "kill replay camera: no human at chat index " + playerIndex )
+		return msg
+	}
+
+	PilotBots_SetReplayCam( player, mode != 0 ? mode : PilotBots_ReplayCam( player ) )
+	return ""
+}
+AddCallback_OnClientChatMsg( PilotBots_OnReplayCamChat )
+
+// Diagnostics from autorun/cl_pilotbots_replay.nut.
+function PilotBots_ClientCommand_ReplayReport( player, ... )
+{
+	if ( !IsValid( player ) || vargc < 1 )
+		return true
+	// A replay sends about ten lines, one every 0.1 seconds.
+	if ( !( "pilotBotsReplayReports" in player.s ) )
+		player.s.pilotBotsReplayReports <- 0
+	if ( player.s.pilotBotsReplayReports >= 400 )
+		return true
+	player.s.pilotBotsReplayReports++
+	local text = "" + vargv[0]
+	PilotBots_Log( "kill replay of " + player.GetPlayerName() + ": " + text.slice( 0, min( text.len(), 400 ).tointeger() ) )
+	return true
+}
+AddClientCommandCallback( "PilotBotsReplayReport", PilotBots_ClientCommand_ReplayReport )
 
 // Kept for the bot's whole connection so the replay history always has it.
 ::PilotBots_EnsureReplayProxy <- function( bot )
@@ -563,18 +778,46 @@ if ( GameRules.GetGameMode() == COOPERATIVE )
 	if ( PilotBots_GetReplayProxy( bot ) )
 		return
 
-	// Offset to the bot's right so the replay camera frames the bot on the left of the screen, and
-	// forward because the camera trails the proxy at a fixed distance, which brings it closer to the bot.
+	local proxy = CreateScriptMover( null, bot.GetOrigin(), Vector( 0, bot.GetAngles().y, 0 ) )
+	proxy.Hide()
+	bot.s.replayProxy <- proxy
+	PilotBots_PlaceReplayProxy( bot, proxy )
+
+	thread PilotBots_DestroyReplayProxyOnDisconnect( bot, proxy )
+	thread PilotBots_ReplayProxyThink( bot, proxy )
+}
+
+// Offset to the bot's right so the replay camera frames the bot on the left of the screen, and forward
+// because the camera trails the proxy at a fixed distance, which brings it closer to the bot. A titan is
+// about three times as tall.
+::PilotBots_PlaceReplayProxy <- function( bot, proxy )
+{
 	local yaw = bot.GetAngles().y * PI / 180.0
 	local right = Vector( sin( yaw ), -cos( yaw ), 0 )
 	local forward = Vector( cos( yaw ), sin( yaw ), 0 )
-	local offset = right * 60 + forward * 25 + Vector( 0, 0, 48 )
-	local proxy = CreateScriptMover( null, bot.GetOrigin() + offset, Vector( 0, bot.GetAngles().y, 0 ) )
-	proxy.Hide()
+	local offset = bot.IsTitan() ? right * 110 + Vector( 0, 0, 170 ) : right * 60 + forward * 25 + Vector( 0, 0, 48 )
+	proxy.ClearParent()
+	proxy.SetOrigin( bot.GetOrigin() + offset )
+	proxy.SetAngles( Vector( 0, bot.GetAngles().y, 0 ) )
 	proxy.SetParent( bot )
-	bot.s.replayProxy <- proxy
+}
 
-	thread PilotBots_DestroyReplayProxyOnDisconnect( bot, proxy )
+// A replay shows the past, so the proxy has to be right all the time, not only when somebody dies.
+::PilotBots_ReplayProxyThink <- function( bot, proxy )
+{
+	proxy.EndSignal( "OnDestroy" )
+	bot.EndSignal( "OnDestroy" )
+	bot.EndSignal( "Disconnected" )
+
+	local wasTitan = bot.IsTitan()
+	while ( true )
+	{
+		wait 0.5
+		if ( !IsAlive( bot ) || bot.IsTitan() == wasTitan )
+			continue
+		wasTitan = bot.IsTitan()
+		PilotBots_PlaceReplayProxy( bot, proxy )
+	}
 }
 
 ::PilotBots_GetReplayProxy <- function( bot )
@@ -745,7 +988,7 @@ if ( !( "PilotBots_RiderRecs" in getroottable() ) )
 	if ( !IsValid( soul ) )
 		return false
 	local rider = soul.GetRiderEnt()
-	if ( IsValid( rider ) && ( rider.GetTeam() != titan.GetTeam() || ( rider.IsPlayer() && !rider.IsBot() ) ) )
+	if ( IsValid( rider ) && ( PilotBots_AreEnemies( rider, titan ) || ( rider.IsPlayer() && !rider.IsBot() ) ) )
 		return true
 	local origin = titan.GetOrigin()
 	foreach ( player, rec in PilotBots_RiderRecs )
@@ -817,6 +1060,38 @@ if ( !( "PilotBots_Orig_CodeCallback_OnMeleePressed" in getroottable() ) )
 		count++
 	}
 	return count
+}
+
+// Titan Brawl Auto (R1Delta) fills every free slot of both teams with NPC titans and doesn't count bots as
+// players: with ours in, each team had its six NPC titans on top of them. Ours take those places instead.
+::PilotBots_MakeAutoTitanWrapper <- function( orig, scope )
+{
+	::PilotBots_AutoTitanScope <- scope
+	return function( team, maxPerTeam ) : ( orig, scope )
+	{
+		local bots = 0
+		foreach ( player in GetPlayerArrayOfTeam( team ) )
+		{
+			if ( IsValid( player ) && player.IsBot() && IsManagedBot( player ) )
+				bots++
+		}
+		return orig.call( scope, team, max( 0, maxPerTeam - bots ) )
+	}
+}
+
+// Asked for by the bot manager once its bots are in (or out).
+::PilotBots_RefreshAutoTitans <- function()
+{
+	if ( !( "PilotBots_AutoTitanScope" in getroottable() ) || !( "autoTitanData" in level ) )
+		return
+	local scope = PilotBots_AutoTitanScope
+	scope.TitanBrawlAuto_RefreshRoster.call( scope )
+}
+
+if ( GameRules.GetGameMode() == "ttdm_auto" )
+{
+	local patched = PilotBots_PatchScopes( "TitanBrawlAuto_RebalanceTeam", [ "TitanBrawlAuto_RefreshRoster" ], PilotBots_MakeAutoTitanWrapper )
+	PilotBots_Log( "Titan Brawl Auto: bots take the NPC titans' places: " + ( patched > 0 ? "installed" : "TitanBrawlAuto_RebalanceTeam not found, bots play next to them" ) )
 }
 
 ::PilotBots_MakeMeleePushWrapper <- function( orig, scope )
@@ -1165,9 +1440,7 @@ else
 	{
 		wait PilotBots_PitCheckInterval
 
-		local victims = []
-		foreach ( team in [ TEAM_IMC, TEAM_MILITIA ] )
-			victims.extend( GetNPCArrayEx( "npc_titan", team, Vector( 0, 0, 0 ), -1 ) )
+		local victims = GetNPCArrayEx( "npc_titan", -1, Vector( 0, 0, 0 ), -1 )	// (every team)
 		foreach ( player in GetPlayerArray() )
 		{
 			if ( player.IsBot() || player.IsTitan() )

@@ -133,7 +133,7 @@ function StratChooseHuman( bot )
 	local bestWins = -1.0
 	foreach ( player in GetPlayerArray() )
 	{
-		if ( !IsValid( player ) || player.IsBot() || player.GetTeam() == bot.GetTeam() )
+		if ( !IsValid( player ) || player.IsBot() || !PilotBots_AreEnemies( player, bot ) )
 			continue
 		local name = LearnPlayerName( player )
 		local wins = 0.0

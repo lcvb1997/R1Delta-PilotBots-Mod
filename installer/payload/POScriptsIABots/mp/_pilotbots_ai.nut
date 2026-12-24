@@ -241,6 +241,67 @@ const BOT_SNIPER_NEAR_SCALE		= 3.0		// "close to it": within this many times tha
 const BOT_SNIPER_FORCE_TIME		= 1.2		// held close this long without settling: shoot anyway
 const BOT_SNIPER_CLOSE_DIST		= 550.0		// a pilot or grunt in sight this close: sidearm out
 const BOT_SNIPER_CLOSE_HOLD		= 2.5		// ...for at least this long
+// Snipers (Kraber and Longbow): the distance to fight a pilot from, and changing spots after shooting, are
+// tactics the bots learn (see GetSnipeDist, UpdateSniperMove).
+const BOT_DMR_CLASS				= "mp_weapon_dmr"
+const BOT_SNIPE_DIST_MID		= 900.0
+const BOT_SNIPE_DIST_FAR		= 1500.0
+const BOT_SNIPE_DIST_LONG		= 2200.0
+const BOT_SNIPE_BACK_OFF		= 0.6		// closer than this share of it: give ground while shooting
+const BOT_SNIPE_MOVE_MIN_DIST	= 700.0		// no changing spots with the enemy closer than this
+const BOT_SNIPE_MOVE_SHOTS_DMR	= 4			// shots from one spot before thinking of moving (Kraber: one)
+const BOT_SNIPE_PERCH_BONUS		= 600.0		// roaming: high spots score this much more with a sniper
+
+// Tactics: choices that go by what has worked before (mp/_pilotbots_tactics.nut)
+const BOT_TACTIC_HURT_HEALTH	= 0.6		// losing a duel below this health: press or back off?
+const BOT_TACTIC_TITAN_HURT		= 0.5		// titans, health and shield together over full health
+const BOT_TACTIC_HOLD			= 3.0		// a decision to press is kept this long...
+const BOT_TACTIC_RETREAT_GAP	= 10.0		// ...and no optional retreat this soon after the last one started
+const BOT_TACTIC_FOLLOW			= 8.0		// a decision is judged by the seconds after it
+const BOT_RETREAT_ODDS_SURVIVAL	= 0.35		// backing off from a losing fight: odds in the survival modes (IsBotSurvivalMode)...
+const BOT_RETREAT_ODDS_TEAM	= 0.3		// ...and in the other modes, where a team covers a death (none in Frontier Defense)
+const BOT_RETREAT_COVER_DIST	= 900.0		// backing off: to the nearest spot out of the enemy's sight within this...
+const BOT_RETREAT_REACHED		= 60.0
+const BOT_RETREAT_RUN_MAX		= 500.0		// no turning our back on a pilot aiming at us for cover farther than this
+const BOT_DUEL_WINNABLE			= 0.47		// a duel with at least this chance is fought out (see GetDuelChance)...
+const BOT_DUEL_TURNED			= 0.6		// ...and one that gets this good while backing off is gone back to...
+const BOT_DUEL_TURN_AFTER		= 0.8		// ...this long after the retreat began
+const BOT_RETREAT_REPICK		= 2.0		// ...another one if they come after us there, this often at most
+const BOT_RETREAT_SPRINT_DIST	= 300.0		// cover this close: just run for it. Farther: shooting back on the way...
+const BOT_RETREAT_SHOOT_DIST	= 1500.0	// ...at an enemy this close
+const BOT_RECOVER_HEALTH		= 0.8		// after a retreat: stay out of the fight until back to this health...
+const BOT_RECOVER_SHIELD		= 0.7		// ...or this much titan shield...
+const BOT_RECOVER_MAX			= 14.0		// ...this long at most, counted from the start of the retreat...
+const BOT_RECOVER_MAX_TEAM	= 9.0		// ...less in the other modes
+const BOT_CLOAK_CLASS			= "mp_ability_cloak"
+const BOT_CLOAK_AMBUSH_MIN		= 500.0		// cloaking to sneak up on a pilot this far...
+const BOT_CLOAK_AMBUSH_MAX		= 1800.0
+const BOT_CLOAK_THINK			= 12.0		// ...asked this often
+const BOT_CLOAK_STALK_TIME		= 7.0		// sneaking up cloaked lasts this long at most...
+const BOT_CLOAK_STALK_DIST		= 380.0		// ...and shooting starts this close
+const BOT_ABILITY_CONFIRM		= 0.8		// a press only counts if the ability is seen working by then
+// NPCs that are a danger to a pilot (see GetNPCThreat): how much each counts...
+const BOT_NPC_DANGER_GRUNT		= 1.0
+const BOT_NPC_DANGER_SPECTRE	= 1.2
+const BOT_NPC_DANGER_CAPTAIN	= 1.75		// Frontier Overhaul's grunt captains,
+const BOT_NPC_DANGER_TURRET		= 2.5
+const BOT_NPC_DANGER_DRONE		= 2.5		// combat drones,
+const BOT_NPC_DANGER_PILOT		= 3.0		// NPC pilots
+const BOT_NPC_DANGER_GUNSHIP	= 4.0		// and gunships
+const BOT_NPC_DANGER_HIGH		= 1.15		// ...times this with the match's AI lethality on high...
+const BOT_NPC_DANGER_VERY_HIGH	= 1.4		// ...or very high (they aim several times better)...
+const BOT_NPC_DANGER_IDLE		= 0.5		// ...and this for one busy with somebody else
+const BOT_NPC_DANGER_MIN		= 3.0		// together from here up they are fought with care, below that they are fodder
+const BOT_NPC_DANGER_RADIUS		= 1800
+const BOT_NPC_DANGER_AIR_RADIUS	= 3000.0	// drones and gunships shoot from farther
+const BOT_NPC_DANGER_TRACES		= 8			// sight checks per look, at most
+const BOT_NPC_DANGER_INTERVAL	= 0.5
+const BOT_NPC_FIGHT_HOLD		= 6.0		// keeping back or pushing in: decided for this long
+const BOT_NPC_COVER_HEALTH		= 0.75		// keeping back: to cover when shot at or below this health...
+const BOT_NPC_COVER_COOLDOWN	= 4.0		// ...again this long after the last time
+const BOT_NPC_PILOT_BIAS		= 1.0		// target score of an NPC pilot or drone (a plain grunt: BOT_NPC_TARGET_BIAS)
+const BOT_NPC_GUNSHIP_BIAS		= 3.0		// a gunship shrugs off a rifle: anything else in sight first
+const BOT_SPOT_RISK_WEIGHT		= 600.0		// spots where bots keep dying score this much less
 const BOT_ADS_PROBE_CHECKS		= 15		// failed checks before giving up on an ADS button candidate
 
 // Aim: an error offset that's rolled when a target is picked up and then settles while tracking,
@@ -296,6 +357,11 @@ const BOT_INTEL_CLEAR_DIST		= 350.0		// reached a lead and nobody's there: it we
 const BOT_INTEL_PING_MIN		= 15.0		// per team, a random enemy pilot's rough position leaks this often
 const BOT_INTEL_PING_MAX		= 30.0
 const BOT_INTEL_PING_SPREAD		= 700.0
+const BOT_INTEL_PING_LF_SCALE	= 0.5		// Live Fire: this much sooner
+// Who fights whom in this mode (file.sidesMode, see EnemySide)
+const BOT_SIDES_TEAMS			= 0		// two teams
+const BOT_SIDES_FFA				= 1		// everyone for themselves (Free For All and what is built on it)
+const BOT_SIDES_MULTI			= 2		// more than two teams (Fireteam, Wingman FFA)
 const BOT_ALERT_TIME			= 4.0		// shot by someone out of sight: turn and go that way for this long
 
 // Route variety
@@ -499,7 +565,13 @@ const BOT_ROUTE_FALLBACK_HOLD	= 10.0		// after a fallback, no new high route (an
 // past them with a trigger. Before a pilot on the ground moves somewhere, the floor just ahead is
 // probed: nothing below, or a floor deeper than the lowest node of the graph, is a pit (see IsVoidAt).
 const BOT_VOID_AHEAD			= 120.0		// floor probed this far ahead of the move
-const BOT_VOID_AHEAD_TITAN		= 220.0		// ...for a titan (wider, and a dash goes far)
+const BOT_VOID_AHEAD_TITAN		= 220.0		// ...for a titan (see AvoidVoidTitan)...
+const BOT_VOID_DASH_TITAN		= 660.0		// ...the way it dashes...
+const BOT_VOID_STEP_TITAN		= 110.0		// ...looking every this far...
+const BOT_VOID_HULL_TITAN		= 60.0		// ...and this far to each side: the hull is wide
+const BOT_VOID_SLIDE_SPEED		= 350.0		// a titan faster than this is checked the way it's sliding, too...
+const BOT_VOID_SLIDE_TIME		= 0.4		// ...this many seconds on
+const BOT_VOID_AHEAD_JUMP		= 260.0		// a pilot's jump comes down about here
 const BOT_VOID_PROBE			= 2500.0	// ...down this far
 const BOT_VOID_MARGIN			= 128.0		// floor this far below the lowest graph node: a pit
 const BOT_GAP_CHECK_AHEAD		= 72.0
@@ -616,7 +688,7 @@ const BOT_COVER_STAY_RADIUS		= 110.0	// stay this close to the dome's center (it
 const BOT_COVER_STRAFE			= 70.0	// side-steps inside it, so we're not a still target
 const BOT_COVER_COOLDOWN		= 20.0	// after a dome went up (it recharges in 25 s, 16.7 with Power Cell)
 const BOT_COVER_RETRY			= 10.0	// after a toss that brought no dome up (pressed while still recharging)
-const BOT_HOLOGRAM_ENGAGE_CHANCE	= 35	// percent of new fights opened with a decoy sent at the enemy
+const BOT_HOLOGRAM_ENGAGE_CHANCE	= 35	// percent of new fights opened with a decoy sent at the enemy, before what they learned
 const BOT_MINIGUN_STOP_FRAC		= 0.12	// let go before the clip runs dry (empty = overheated until fully regenerated)...
 const BOT_MINIGUN_RESUME_FRAC	= 0.6	// ...and spin up again once it has regenerated this far
 const BOT_MINIGUN_KEEP_ANGLE	= 3.0	// once spinning, keep holding while within this many times the trigger angle
@@ -1311,7 +1383,12 @@ function main()
 	file.fdWave <- -1
 	file.fdHarvesterHp <- -1.0	// harvester shield + health at the last look (under attack when it drops)
 	file.fdAttackedUntil <- 0.0
-	file.intel <- {}			// team -> { enemy -> { pos, time } }, see ReportIntel
+	file.sidesMode <- PilotBots_IsFFA() ? BOT_SIDES_FFA : ( PilotBots_IsMultiTeam() ? BOT_SIDES_MULTI : BOT_SIDES_TEAMS )
+	// How readily bots back off when it isn't in their nature, before what they learned comes in; 0 = they don't
+	// give up ground for it, hide to recover or keep off deadly spots (see DecideRetreat).
+	file.retreatOdds <- IsBotSurvivalMode() ? BOT_RETREAT_ODDS_SURVIVAL : ( GameRules.GetGameMode() == COOPERATIVE ? 0.0 : BOT_RETREAT_ODDS_TEAM )
+	file.recoverMax <- IsBotSurvivalMode() ? BOT_RECOVER_MAX : BOT_RECOVER_MAX_TEAM
+	file.intel <- {}			// team (the bot itself with no teams, see IntelKey) -> { enemy -> { pos, time } }, see ReportIntel
 	file.nextIntelPing <- {}	// team -> time of the next radar-like ping
 	file.weaponRanges <- {}		// weapon class -> { near, far }
 	file.clipSizes <- {}		// weapon class -> magazine size
@@ -1331,7 +1408,7 @@ function main()
 	file.adsProbeIndex <- 0
 	file.adsProbeFails <- 0
 	file.adsBit <- null
-	file.nukes <- []			// nuclear ejections going off soon: { pos, team, until }, see BotAI_OnTitanEject
+	file.nukes <- []			// nuclear ejections going off soon: { pos, team, owner, until }, see BotAI_OnTitanEject
 	file.titanBadSpots <- []	// places titans got stuck for good: { pos, until }, see MarkTitanBadSpot
 	// Titan-sized .ain hull for titan paths, dropped for the map if it hardly ever finds one (see BuildTitanPath).
 	file.titanHull <- BOT_TITAN_HULL_PROBE >= 0 ? BOT_TITAN_HULL_PROBE : null
@@ -1456,7 +1533,7 @@ function BotAI_OnTitanEject( player, soul )
 	local payload = IsValid( player ) ? GetNuclearPayload( player ) : NPC_GetNuclearPayload( titan )
 	if ( payload <= 0 )
 		return
-	file.nukes.append( { pos = titan.GetOrigin(), team = titan.GetTeam(), until = Time() + BOT_NUKE_THREAT_TIME } )
+	file.nukes.append( { pos = titan.GetOrigin(), team = titan.GetTeam(), owner = player, until = Time() + BOT_NUKE_THREAT_TIME } )
 }
 
 // A bot got hit: its team learns where the shooter is, and the bot turns and heads that way
@@ -1465,16 +1542,16 @@ function BotAI_OnPlayerDamaged( player, damageInfo )
 {
 	if ( !IsValid( player ) || !( player in file.brains ) )
 		return
-	local attacker = damageInfo.GetAttacker()
+	local attacker = GetHiddenGunOwner( damageInfo.GetAttacker() )
 	// Cooked by electric smoke: there is a cloud here even if its start was missed.
 	if ( damageInfo.GetDamageSourceIdentifier() == eDamageSourceId.mp_titanability_smoke )
 		PilotBots_NoteSmoke( player.GetOrigin(), null, true )
-	if ( !IsValid( attacker ) || attacker == player || attacker.GetTeam() == player.GetTeam() )
+	if ( !IsValid( attacker ) || attacker == player || !BotIsEnemy( player, attacker ) )
 		return
-	if ( !attacker.IsPlayer() && !attacker.IsNPC() )
+	if ( !attacker.IsPlayer() && !attacker.IsNPC() && !IsFOAirTarget( attacker ) )
 		return
 
-	ReportIntel( player.GetTeam(), attacker, attacker.GetOrigin() )
+	ReportIntel( IntelKey( player ), attacker, attacker.GetOrigin() )
 	local brain = file.brains[ player ]
 	brain.alertPos = attacker.GetOrigin()
 	brain.alertUntil = Time() + BOT_ALERT_TIME
@@ -1834,6 +1911,8 @@ function BotThink( bot )
 		fleeFrom = null
 		fleeGoal = null
 		fleeDirect = false
+		fleeCover = false		// fleeGoal is a spot out of the enemy's sight: wait there (see IsHidingFromFlee)
+		nextFleePick = 0.0
 		ejected = false
 		ejectAt = null			// titan: when to eject, set when it got doomed (see UpdateTitanDecisions)
 		rodeoRetreat = false	// titan: backing off a titan fight with a rider on (see UpdateRodeoDefense)
@@ -2012,6 +2091,20 @@ function BotThink( bot )
 		introHoldUntil = 0.0	// ...and still standing until then (see UpdateCinematicHold)
 		introLookYaw = null		// ...looking around meanwhile: towards this yaw...
 		introNextLook = 0.0		// ...a new one then
+		retreatSpot = null		// { pos, threat, time }: cover found while deciding to back off (see FindRetreatSpot)
+		tacticDecisions = {}	// press / back off decisions being held: kind -> { back, target, until } (see DecideRetreat)
+		tacticPending = null	// ability just pressed for a tactic: { at, kind, topic, option, enemy } (see ConfirmTactic)
+		npcThreat = null		// enemy NPCs that are more than fodder: { danger, ent, pos } (see GetNPCThreat)...
+		nextNPCThreat = 0.0
+		npcStandoff = false		// ...kept back from (true) or pushed in on, decided until npcFightUntil
+		npcFightUntil = 0.0
+		nextCloakThink = 0.0
+		stalkUntil = 0.0		// sneaking up on someone cloaked until then (see IsCloakStalking)
+		holoFleeRoll = -1.0		// the retreat (its fleeStartTime) the decoy roll was made for
+		snipeFor = null			// target the sniping distance was picked for...
+		snipeDist = BOT_SNIPE_DIST_FAR
+		snipeClip = -1			// sniper clip last tick (a drop = a shot)...
+		snipeShots = 0			// ...shots since the last change of spot
 	}
 
 	// Shared so teammates can see who's hunting whom and which way they're going.
@@ -2230,6 +2323,8 @@ function BotThinkTick( bot, brain )
 		{
 			try { UpdateReposition( bot, brain, hasVisibleTarget ) }
 			catch ( e ) { BotReportError( bot, "UpdateReposition", e ); brain.repositionUntil = 0.0 }
+			try { UpdateSniperMove( bot, brain, hasVisibleTarget ) }
+			catch ( e ) { BotReportError( bot, "UpdateSniperMove", e ) }
 			try { holding = !brain.fleeing && IsHoldingVantage( bot, brain, hasVisibleTarget ) }
 			catch ( e ) { BotReportError( bot, "IsHoldingVantage", e ); brain.holdUntil = 0.0; brain.holdRoam = false }
 		}
@@ -2250,10 +2345,27 @@ function BotThinkTick( bot, brain )
 		try { plan = PilotPlan( bot, brain, hasVisibleTarget ) }
 		catch ( e ) { BotReportError( bot, "PilotPlan", e ); plan = null }
 	}
-	local disengaged = repositioning || ( plan != null && plan.disengage ) || brain.evac != null
+	// Cloaked and closing in on a pilot who hasn't seen us: walk up to them, hold fire until close.
+	local stalking = false
+	try { stalking = !isTitan && IsCloakStalking( bot, brain, hasVisibleTarget ) }
+	catch ( e ) { BotReportError( bot, "IsCloakStalking", e ); brain.stalkUntil = 0.0 }
+	local disengaged = stalking || repositioning || ( plan != null && plan.disengage ) || brain.evac != null
 	local embarking = plan != null && plan.action == "embark"
-	local holdFire = plan != null && plan.holdFire
+	local holdFire = stalking || ( plan != null && plan.holdFire )
 	local canShoot = hasVisibleTarget && !holdFire
+
+	// Backing off: waiting out of sight, or shooting back on the way there.
+	local fleeHiding = false
+	local fleeShooting = false
+	if ( brain.fleeing && !isTitan )
+	{
+		try
+		{
+			fleeHiding = IsHidingFromFlee( bot, brain )
+			fleeShooting = ShootsWhileFleeing( bot, brain, hasVisibleTarget )
+		}
+		catch ( e ) { BotReportError( bot, "Retreat", e ) }
+	}
 
 	local moveDir = null
 	local navGoal = null	// where we're going this tick...
@@ -2262,6 +2374,8 @@ function BotThinkTick( bot, brain )
 	{
 		if ( brain.fleeing && ( brain.fleeDirect || brain.fleeGoal == null ) )
 			moveDir = GetDirectFleeDirection( bot, brain )
+		else if ( fleeHiding )
+			moveDir = null
 		else if ( plan != null && plan.holdStill && !brain.fleeing )
 			moveDir = null
 		else
@@ -2316,7 +2430,7 @@ function BotThinkTick( bot, brain )
 	local inputYaw = brain.yaw
 
 	// Combat: hold position and strafe inside engage range, otherwise keep moving along the path.
-	// While fleeing the bot keeps running and only shoots at what ends up in front of it.
+	// While fleeing the bot keeps running, shooting back when cover is a way off (see ShootsWhileFleeing).
 	// (A target that went out of sight a moment ago is still fought, see the engage hysteresis below.)
 	local recentlySeen = brain.target != null && IsValid( brain.target ) && IsAlive( brain.target )
 		&& Time() - brain.targetLastSeenTime < BOT_ENGAGE_LOS_GRACE
@@ -2627,8 +2741,10 @@ function BotThinkTick( bot, brain )
 	// and on the evac run when the target is off the way to the ship).
 	try
 	{
-		if ( hasVisibleTarget && !brain.fleeing && !evacNoShoot )
+		if ( hasVisibleTarget && ( !brain.fleeing || fleeShooting ) && !evacNoShoot )
 			AimAtTarget( bot, brain, brain.target )
+		else if ( fleeHiding && brain.fleeFrom != null )
+			AimAt( brain, bot.EyePosition(), brain.fleeFrom + Vector( 0, 0, 40 ), false )	// watching the way they'd come
 		else if ( suppressing )
 			AimAt( brain, bot.EyePosition(), brain.targetLastSeenPos + Vector( 0, 0, 40 ), false )
 		else if ( inEngageRange && brain.targetLastSeenPos != null )
@@ -3011,7 +3127,7 @@ function UpdateAwareness( bot, brain, enemy, dist, inTitan, now )
 function UpdateTarget( bot, brain )
 {
 	local eye = bot.EyePosition()
-	local enemyTeam = GetOtherTeam( bot.GetTeam() )
+	local enemyTeam = EnemySide( bot )
 	local inTitan = bot.IsTitan()
 	local best = null
 	local bestScore = BOT_SIGHT_RANGE * 2.0	// above any biased score inside sight range
@@ -3029,10 +3145,10 @@ function UpdateTarget( bot, brain )
 
 	// Enemy pilots/titans, plus the enemy team's grunts, spectres and auto-titans.
 	local candidates = GetEnemyNPCs( enemyTeam, eye, BOT_SIGHT_RADIUS )
-	candidates.extend( GetNPCArrayEx( "npc_titan", enemyTeam, eye, BOT_SIGHT_RADIUS ) )
+	candidates.extend( SideNPCs( "npc_titan", enemyTeam, eye, BOT_SIGHT_RADIUS ) )
 	try { candidates.extend( GetEnemyExtraTargets( enemyTeam, eye, BOT_SIGHT_RANGE ) ) }
 	catch ( e ) { BotReportError( bot, "GetEnemyExtraTargets", e ) }
-	candidates.extend( GetPlayerArrayOfTeam( enemyTeam ) )
+	candidates.extend( SidePlayers( enemyTeam ) )
 	foreach ( enemy in candidates )
 	{
 		if ( !IsAlive( enemy ) )
@@ -3090,7 +3206,14 @@ function UpdateTarget( bot, brain )
 		else if ( enemy.IsPlayer() && atWeapon != null && dist < BOT_AT_PILOT_SWAP_DIST )
 			score *= BOT_PILOT_AT_TITAN_BIAS
 		else if ( !enemy.IsPlayer() )
-			score *= BOT_NPC_TARGET_BIAS
+		{
+			// Fodder last, but an NPC that fights like a pilot counts like one.
+			local danger = GetNPCDanger( enemy )
+			if ( danger >= BOT_NPC_DANGER_GUNSHIP )
+				score *= BOT_NPC_GUNSHIP_BIAS
+			else
+				score *= danger >= BOT_NPC_DANGER_TURRET ? BOT_NPC_PILOT_BIAS : BOT_NPC_TARGET_BIAS
+		}
 		// A suicide spectre running at us: shot before it gets close, on foot or from a titan.
 		if ( dist < BOT_SUICIDE_THREAT_DIST && IsBotSuicideSpectre( enemy ) )
 			score *= BOT_SUICIDE_TARGET_BIAS
@@ -3195,7 +3318,7 @@ function UpdateTarget( bot, brain )
 		brain.targetLastSeenVel = best.GetVelocity()
 		brain.targetLastSeenTime = Time()
 		// Seen by one, known to the team.
-		ReportIntel( bot.GetTeam(), best, best.GetOrigin() )
+		ReportIntel( IntelKey( bot ), best, best.GetOrigin() )
 	}
 	else if ( brain.target != null && ( !IsAlive( brain.target ) || Time() - brain.targetLastSeenTime > brain.targetMemory
 		|| ( inTitan && IsInBubbleShield( brain.target ) )
@@ -3233,7 +3356,7 @@ function UpdatePetRiderTarget( bot, brain )
 		return false
 	local petSoul = petTitan.GetTitanSoul()
 	local rider = IsValid( petSoul ) ? petSoul.GetRiderEnt() : null
-	if ( !IsValid( rider ) || !IsAlive( rider ) || rider.GetTeam() == bot.GetTeam() || !rider.IsPlayer() )
+	if ( !IsValid( rider ) || !IsAlive( rider ) || !BotIsEnemy( bot, rider ) || !rider.IsPlayer() )
 		return false
 
 	local now = Time()
@@ -3278,16 +3401,15 @@ function GetRiderVisiblePoint( bot, eye, rider )
 function FindFriendlyTitanRider( bot )
 {
 	local origin = bot.GetOrigin()
-	local team = bot.GetTeam()
 	local best = null
 	local bestDist = BOT_RIDER_HELP_DIST
-	foreach ( enemy in GetPlayerArrayOfTeam( GetOtherTeam( team ) ) )
+	foreach ( enemy in SidePlayers( EnemySide( bot ) ) )
 	{
 		if ( !IsAlive( enemy ) || !IsRodeoing( enemy ) )
 			continue
 		local soul = enemy.GetTitanSoulBeingRodeoed()
 		local titan = soul.GetTitan()
-		if ( !IsValid( titan ) || !IsAlive( titan ) || titan.GetTeam() != team )
+		if ( !IsValid( titan ) || !IsAlive( titan ) || BotIsEnemy( bot, titan ) )
 			continue
 		local dist = Distance( origin, enemy.GetOrigin() )
 		if ( dist < bestDist )
@@ -3401,8 +3523,8 @@ function UpdateRiderRescue( bot, brain )
 // Enemy grunts and spectres within radius (an int; -1 = whole map).
 function GetEnemyNPCs( enemyTeam, origin, radius )
 {
-	local npcs = GetNPCArrayEx( "npc_soldier", enemyTeam, origin, radius )
-	npcs.extend( GetNPCArrayEx( "npc_spectre", enemyTeam, origin, radius ) )
+	local npcs = SideNPCs( "npc_soldier", enemyTeam, origin, radius )
+	npcs.extend( SideNPCs( "npc_spectre", enemyTeam, origin, radius ) )
 	return npcs
 }
 
@@ -3416,12 +3538,12 @@ function GetEnemyExtraTargets( enemyTeam, origin, range )
 {
 	local radius = range.tointeger()
 	local targets = []
-	foreach ( turret in GetNPCArrayEx( "npc_turret_sentry", enemyTeam, origin, radius ) )
+	foreach ( turret in SideNPCs( "npc_turret_sentry", enemyTeam, origin, radius ) )
 	{
 		if ( !turret.IsInvulnerable() )
 			targets.append( turret )
 	}
-	foreach ( ship in GetNPCArrayEx( "npc_dropship", enemyTeam, origin, radius ) )
+	foreach ( ship in SideNPCs( "npc_dropship", enemyTeam, origin, radius ) )
 	{
 		if ( ( "dogfighter" in ship.s ) && !ship.IsInvulnerable() )
 			targets.append( ship )
@@ -3430,7 +3552,7 @@ function GetEnemyExtraTargets( enemyTeam, origin, range )
 	{
 		foreach ( drone in GetScriptManagedEntArray( level.combatDronesManagedEntArrayID ) )
 		{
-			if ( !IsValid( drone ) || drone.GetTeam() != enemyTeam || !( "fakeHealth" in drone.s ) || drone.s.fakeHealth <= 0 )
+			if ( !IsValid( drone ) || !IsOnSide( drone, enemyTeam ) || !( "fakeHealth" in drone.s ) || drone.s.fakeHealth <= 0 )
 				continue
 			if ( Distance( origin, drone.GetOrigin() ) < range )
 				targets.append( drone )
@@ -3443,6 +3565,130 @@ function GetEnemyExtraTargets( enemyTeam, origin, range )
 function IsFOAirTarget( ent )
 {
 	return IsValid( ent ) && ( ( "combatDrone" in ent.s ) || ( "dogfighter" in ent.s ) )
+}
+
+// Frontier Overhaul's drones and gunships shoot with a hidden, invulnerable sentry turret: the one to look at,
+// chase and shoot is what carries it. Anything else comes back as it is.
+function GetHiddenGunOwner( ent )
+{
+	if ( !IsValid( ent ) || ent.GetClassname() != "npc_turret_sentry" )
+		return ent
+	foreach ( key in [ "droneOwner", "gunshipOwner" ] )
+	{
+		if ( ( key in ent.s ) && IsValid( ent.s[ key ] ) )
+			return ent.s[ key ]
+	}
+	return ent
+}
+
+// How dangerous one enemy NPC is to a pilot (BOT_NPC_DANGER_*), before the AI lethality. 0: not counted (titans
+// and suicide spectres have their own rules).
+function GetNPCDanger( npc )
+{
+	if ( IsFOAirTarget( npc ) )
+		return ( "dogfighter" in npc.s ) ? BOT_NPC_DANGER_GUNSHIP : BOT_NPC_DANGER_DRONE
+	switch ( npc.GetClassname() )
+	{
+		case "npc_soldier":
+			if ( ( ( "isPilot" in npc.s ) && npc.s.isPilot ) || ( ( "isGhostPilot" in npc.s ) && npc.s.isGhostPilot ) )
+				return BOT_NPC_DANGER_PILOT
+			if ( ( "isCaptain" in npc.s ) && npc.s.isCaptain )
+				return BOT_NPC_DANGER_CAPTAIN
+			return BOT_NPC_DANGER_GRUNT
+		case "npc_spectre":
+			return IsBotSuicideSpectre( npc ) ? 0.0 : BOT_NPC_DANGER_SPECTRE
+		case "npc_turret_sentry":
+			// (Attrition turns the map's turrets off: one that is after nobody is no danger.)
+			return IsValid( npc.GetEnemy() ) ? BOT_NPC_DANGER_TURRET : 0.0
+	}
+	return 0.0
+}
+
+function GetNPCLethalityScale()
+{
+	switch ( Riff_AILethality() )
+	{
+		case eAILethality.High:
+			return BOT_NPC_DANGER_HIGH
+		case eAILethality.VeryHigh:
+			return BOT_NPC_DANGER_VERY_HIGH
+	}
+	return 1.0
+}
+
+// Who an NPC is after, or null.
+function GetNPCTarget( npc )
+{
+	if ( "combatDrone" in npc.s )
+		return ( "droneTarget" in npc.s ) ? npc.s.droneTarget : null
+	return npc.GetEnemy()
+}
+
+// The enemy NPCs with a line on this pilot, when together they are more than fodder: { danger, ent, pos } (the one
+// that counts most, and where it is), or null. Looked up every BOT_NPC_DANGER_INTERVAL.
+function GetNPCThreat( bot, brain )
+{
+	local now = Time()
+	if ( now < brain.nextNPCThreat )
+	{
+		local known = brain.npcThreat
+		return known != null && IsValid( known.ent ) ? known : null
+	}
+	brain.nextNPCThreat = now + BOT_NPC_DANGER_INTERVAL
+	brain.npcThreat = null
+	// (Frontier Defense: holding the harvester against them is the whole job.)
+	if ( IsFrontierDefense() || bot.IsTitan() )
+		return null
+
+	local origin = bot.GetOrigin()
+	local eye = bot.EyePosition()
+	local enemyTeam = EnemySide( bot )
+	local npcs = GetEnemyExtraTargets( enemyTeam, eye, BOT_NPC_DANGER_AIR_RADIUS )
+	npcs.extend( GetEnemyNPCs( enemyTeam, origin, BOT_NPC_DANGER_RADIUS ) )
+	local scale = GetNPCLethalityScale()
+	local total = 0.0
+	local worst = null
+	local worstScore = 0.0
+	local traces = 0
+	foreach ( npc in npcs )
+	{
+		if ( !IsAlive( npc ) )
+			continue
+		local danger = GetNPCDanger( npc ) * scale
+		if ( danger <= 0.0 )
+			continue
+		if ( GetNPCTarget( npc ) != bot )
+			danger *= BOT_NPC_DANGER_IDLE
+		if ( traces >= BOT_NPC_DANGER_TRACES )
+			break
+		traces++
+		if ( !CanSee( bot, eye, npc ) )
+			continue
+		total += danger
+		local score = danger / ( 500.0 + Distance( origin, npc.GetOrigin() ) )
+		if ( worst == null || score > worstScore )
+		{
+			worst = npc
+			worstScore = score
+		}
+	}
+	if ( worst != null && total >= BOT_NPC_DANGER_MIN )
+		brain.npcThreat = { danger = total, ent = worst, pos = worst.GetOrigin() }
+	return brain.npcThreat
+}
+
+// Against dangerous NPCs: keep back (weapon range, cover) or push right in on them? By what has worked.
+function WantsNPCStandoff( bot, brain, threat )
+{
+	local now = Time()
+	if ( now < brain.npcFightUntil )
+		return brain.npcStandoff
+	local push = brain.temperament == "aggressive" ? 0.45 : 0.3
+	local option = PickTactic( bot, brain, "group", [ "range", "push" ], [ 1.0 - push, push ], threat.ent )
+	FollowTactic( bot, "group", option, threat.ent, BOT_TACTIC_FOLLOW )
+	brain.npcStandoff = option == "range"
+	brain.npcFightUntil = now + BOT_NPC_FIGHT_HOLD
+	return brain.npcStandoff
 }
 
 // False for a cloaked enemy the bot can't make out: past BOT_CLOAK_SPOT_DIST (less from a titan),
@@ -3637,7 +3883,7 @@ function UpdateTitanDecisions( bot, brain, isTitan, hasVisibleTarget )
 		// Don't climb back in while an enemy is still riding it: deal with them first.
 		local petSoul = petTitan.GetTitanSoul()
 		local rider = IsValid( petSoul ) ? petSoul.GetRiderEnt() : null
-		local enemyRider = IsValid( rider ) && rider.GetTeam() != bot.GetTeam()
+		local enemyRider = IsValid( rider ) && BotIsEnemy( bot, rider )
 		// (Never the titan we're being spawned into: see the wait at the top of BotThink.)
 		if ( bot.isSpawning == petTitan )
 			return
@@ -3775,7 +4021,7 @@ function IsHoldingInSmoke( bot, brain )
 		return false
 	local soul = bot.GetTitanSoul()
 	local rider = IsValid( soul ) ? soul.GetRiderEnt() : null
-	return IsValid( rider ) && rider.GetTeam() != bot.GetTeam()
+	return IsValid( rider ) && BotIsEnemy( bot, rider )
 }
 
 // Where a titan should be moving to hold its ground, or null to move as usual: back into our
@@ -3828,7 +4074,7 @@ function UpdateRodeoDefense( bot, brain )
 {
 	local soul = bot.GetTitanSoul()
 	local rider = IsValid( soul ) ? soul.GetRiderEnt() : null
-	if ( !IsValid( rider ) || rider.GetTeam() == bot.GetTeam() )
+	if ( !IsValid( rider ) || !BotIsEnemy( bot, rider ) )
 	{
 		brain.rodeoStartTime = null
 		brain.rodeoRetreat = false
@@ -3925,7 +4171,7 @@ function FindRodeoFightTitan( bot, brain )
 	local now = Time()
 	local target = brain.target
 	if ( target != null && IsValid( target ) && IsAlive( target ) && IsTitanEntity( target )
-		&& target.GetTeam() != bot.GetTeam() && now - brain.targetLastSeenTime < BOT_RODEO_FIGHT_MEMORY
+		&& BotIsEnemy( bot, target ) && now - brain.targetLastSeenTime < BOT_RODEO_FIGHT_MEMORY
 		&& Distance( bot.GetOrigin(), target.GetOrigin() ) < BOT_RODEO_FIGHT_DIST )
 		return target
 
@@ -3933,7 +4179,7 @@ function FindRodeoFightTitan( bot, brain )
 	local eye = bot.EyePosition()
 	local best = null
 	local bestDist = BOT_RODEO_FIGHT_DIST * 1.0
-	foreach ( titan in GetEnemyTitansNear( GetOtherTeam( bot.GetTeam() ), origin, BOT_RODEO_FIGHT_DIST ) )
+	foreach ( titan in GetEnemyTitansNear( EnemySide( bot ), origin, BOT_RODEO_FIGHT_DIST ) )
 	{
 		if ( !IsAlive( titan ) )
 			continue
@@ -4050,7 +4296,7 @@ function TryFriendlyRide( bot, brain )
 	// mount while the embark lunge went for the same titan; the embark failed half-way ("Already in the
 	// middle of a context action") and the bot was stuck on the hull until it died.
 	local petTitan = bot.GetPetTitan()
-	foreach ( titan in GetTitansOfTeam( bot.GetTeam(), origin, BOT_RIDE_DIST ) )
+	foreach ( titan in GetTitansOfTeam( OwnSide( bot ), origin, BOT_RIDE_DIST ) )
 	{
 		if ( titan == petTitan || !IsAlive( titan ) || !IsValidTitanRodeoTarget( bot, titan ) || !CanSee( bot, eye, titan ) )
 			continue
@@ -4123,7 +4369,7 @@ function BotRodeoRideTick( bot, brain, soul )
 	}
 
 	local titan = soul.GetTitan()
-	if ( IsValid( titan ) && titan.GetTeam() == bot.GetTeam() )
+	if ( IsValid( titan ) && !BotIsEnemy( bot, titan ) )
 	{
 		BotFriendlyRideTick( bot, brain, titan )
 		return
@@ -5082,12 +5328,82 @@ function BotEvacBoardTick( bot, brain, ramp )
 }
 
 //---------------------------------------------------------
+// Sides
+//---------------------------------------------------------
+// Who a bot fights. With two teams a side is just the team number and everything goes through the engine's
+// own team lists, as always. Free For All leaves its players on the IMC and the Militia although all of them
+// are enemies, and Fireteam / Wingman FFA have four and eight teams: there GetOtherTeam() names one wrong
+// team, so a side is { foeOf = bot } or { allyOf = bot } and the lists are filtered with BotIsEnemy.
+function EnemySide( bot )
+{
+	return file.sidesMode == BOT_SIDES_TEAMS ? GetOtherTeam( bot.GetTeam() ) : { foeOf = bot }
+}
+
+// (A bot is on its own side.)
+function OwnSide( bot )
+{
+	return file.sidesMode == BOT_SIDES_TEAMS ? bot.GetTeam() : { allyOf = bot }
+}
+
+function BotIsEnemy( bot, ent )
+{
+	return PilotBots_AreEnemies( bot, ent )
+}
+
+function IsOnSide( ent, side )
+{
+	if ( typeof side != "table" )
+		return ent.GetTeam() == side
+	// (Nobody's: a turret not taken yet, someone still joining.)
+	if ( ent.GetTeam() == TEAM_UNASSIGNED )
+		return false
+	return ( "foeOf" in side ) ? BotIsEnemy( side.foeOf, ent ) : !BotIsEnemy( side.allyOf, ent )
+}
+
+function FilterSide( ents, side )
+{
+	local result = []
+	foreach ( ent in ents )
+	{
+		if ( IsValid( ent ) && IsOnSide( ent, side ) )
+			result.append( ent )
+	}
+	return result
+}
+
+function SidePlayers( side )
+{
+	return typeof side == "table" ? FilterSide( GetPlayerArray(), side ) : GetPlayerArrayOfTeam( side )
+}
+
+// (Team -1: every team. The radius must be an int, -1 = whole map.)
+function SideNPCs( className, side, origin, radius )
+{
+	if ( typeof side != "table" )
+		return GetNPCArrayEx( className, side, origin, radius )
+	return FilterSide( GetNPCArrayEx( className, -1, origin, radius ), side )
+}
+
+function SideProjectiles( className, side, origin, radius )
+{
+	if ( typeof side != "table" )
+		return GetProjectileArrayEx( className, side, origin, radius )
+	return FilterSide( GetProjectileArrayEx( className, -1, origin, radius ), side )
+}
+
+// Whose leads a bot shares (file.intel): its team's, or with no teams nobody's but its own.
+function IntelKey( bot )
+{
+	return file.sidesMode == BOT_SIDES_FFA ? bot : bot.GetTeam()
+}
+
+//---------------------------------------------------------
 // Threats
 //---------------------------------------------------------
 function UpdateThreat( bot, brain, isTitan, hasVisibleTarget )
 {
 	local origin = bot.GetOrigin()
-	local enemyTeam = GetOtherTeam( bot.GetTeam() )
+	local enemyTeam = EnemySide( bot )
 
 	// In a titan, an enemy nuclear ejection nearby beats everything: run straight out of the blast
 	// (the titan dash kicks in as the run starts, see UpdateTitanDash).
@@ -5110,7 +5426,7 @@ function UpdateThreat( bot, brain, isTitan, hasVisibleTarget )
 	if ( !isTitan )
 	{
 		// The radius argument of the Get*ArrayEx natives must be an integer.
-		local grenades = GetProjectileArrayEx( "npc_grenade_frag", enemyTeam, origin, BOT_GRENADE_DANGER_RADIUS )
+		local grenades = SideProjectiles( "npc_grenade_frag", enemyTeam, origin, BOT_GRENADE_DANGER_RADIUS )
 		if ( grenades.len() > 0 )
 		{
 			// On the evac run only a quick hop aside, then straight back on the way to the ship.
@@ -5132,8 +5448,29 @@ function UpdateThreat( bot, brain, isTitan, hasVisibleTarget )
 
 	if ( brain.fleeing )
 	{
+		// The fight turned while backing off (they looked away, ran dry or got hurt): back into it.
+		if ( !isTitan && hasVisibleTarget && !brain.fleeDirect && !brain.threatIsTitan && !IsCloaked( bot )
+			&& Time() - brain.fleeStartTime > BOT_DUEL_TURN_AFTER && GetDuelChance( bot, brain, brain.target ) >= BOT_DUEL_TURNED )
+		{
+			local hold = { back = false, target = brain.target, until = Time() + BOT_TACTIC_HOLD }
+			brain.tacticDecisions[ "hurt" ] <- hold
+			brain.tacticDecisions[ "crowd" ] <- hold
+			StopFleeing( brain )
+			return
+		}
+		// They came after us to where we hid: on to the next spot, away from where they are now.
+		if ( hasVisibleTarget && Time() >= brain.nextFleePick && IsHidingFromFlee( bot, brain ) )
+		{
+			brain.fleeFrom = brain.target.GetOrigin()
+			PickRetreatGoal( bot, brain, brain.fleeFrom )
+		}
 		if ( Time() < brain.fleeUntil )
 			return
+		if ( WantsMoreRecovery( bot, brain, isTitan, hasVisibleTarget ) )
+		{
+			brain.fleeUntil = Time() + 1.0
+			return
+		}
 		StopFleeing( brain )
 	}
 
@@ -5180,30 +5517,49 @@ function FindThreatPosition( bot, brain, isTitan, hasVisibleTarget, enemyTeam )
 		}
 	}
 
+	// Losing to a group of NPCs, or to ones as good as a pilot (in sight or shooting from where we aren't
+	// looking). With a pilot in sight that fight decides, below.
+	if ( !isTitan && file.retreatOdds > 0.0 && !brain.cpOnPoint && !( hasVisibleTarget && brain.target.IsPlayer() ) )
+	{
+		local health = bot.GetHealth().tofloat() / max( bot.GetMaxHealth(), 1 )
+		local npcs = health < BOT_TACTIC_HURT_HEALTH ? GetNPCThreat( bot, brain ) : null
+		if ( npcs != null && DecideRetreat( bot, brain, "npc", health < brain.fleeHealth, npcs.ent ) )
+			return npcs.pos
+	}
+
 	if ( !hasVisibleTarget )
 		return null
 
 	if ( isTitan )
 		return FindTitanThreatPosition( bot, brain, enemyTeam )
 
-	// Grunts and spectres are fodder for a pilot: never a reason to run. Against a pilot, back out
+	// A few grunts and spectres are fodder for a pilot, never a reason to run (more than that: above). Against a pilot, back out
 	// when hurt enough for this temperament's nerve (aggressive: nearly dead and losing badly;
-	// cautious: below about half health, whatever the enemy's health).
+	// cautious: below about half health, whatever the enemy's health). Both that and holding on when merely
+	// losing are leanings: what has been working in this mode decides (see DecideRetreat).
 	local ownFrac = bot.GetHealth().tofloat() / max( bot.GetMaxHealth(), 1 )
-	if ( ownFrac < brain.fleeHealth && brain.target.IsPlayer() )
+	if ( brain.target.IsPlayer() )
 	{
 		local targetFrac = brain.target.GetHealth().tofloat() / max( brain.target.GetMaxHealth(), 1 )
-		if ( targetFrac > ownFrac + brain.fleeMargin )
+		local wantsOut = ownFrac < brain.fleeHealth && targetFrac > ownFrac + brain.fleeMargin
+		if ( ( wantsOut || ( ownFrac < BOT_TACTIC_HURT_HEALTH && targetFrac > ownFrac ) )
+			&& DecideRetreat( bot, brain, "hurt", wantsOut ) )
 			return brain.target.GetOrigin()
 	}
 
 	// Outnumbered by enemy pilots: back away from the middle of the group.
+	local ffa = file.sidesMode == BOT_SIDES_FFA
 	local enemyCount = 0
 	local enemyCenter = Vector( 0, 0, 0 )
-	foreach ( enemy in GetPlayerArrayOfTeam( enemyTeam ) )
+	foreach ( enemy in SidePlayers( enemyTeam ) )
 	{
 		local dist = IsAlive( enemy ) ? Distance( origin, enemy.GetOrigin() ) : 0.0
-		if ( !IsAlive( enemy ) || dist > BOT_OUTNUMBER_DIST || !CanSpotCloaked( bot, brain, enemy, dist, isTitan ) || !CanSee( bot, eye, enemy ) )
+		if ( !IsAlive( enemy ) || dist > BOT_OUTNUMBER_DIST )
+			continue
+		// With no teams they fight each other too: only the ones turned on us count.
+		if ( ffa && enemy != brain.target && !IsLookingAt( enemy, bot ) )
+			continue
+		if ( !CanSpotCloaked( bot, brain, enemy, dist, isTitan ) || !CanSee( bot, eye, enemy ) )
 			continue
 		enemyCount++
 		enemyCenter = enemyCenter + enemy.GetOrigin()
@@ -5211,24 +5567,247 @@ function FindThreatPosition( bot, brain, isTitan, hasVisibleTarget, enemyTeam )
 	local seenCount = enemyCount
 
 	local allyCount = 0
-	foreach ( ally in GetPlayerArrayOfTeam( bot.GetTeam() ) )
+	foreach ( ally in SidePlayers( OwnSide( bot ) ) )
 	{
 		if ( ally != bot && IsAlive( ally ) && Distance( origin, ally.GetOrigin() ) < BOT_OUTNUMBER_DIST )
 			allyCount++
 	}
 
-	if ( seenCount > 0 && enemyCount >= allyCount + brain.outnumberMargin )
+	// (With no teams nobody ever has an ally: one enemy alone is a duel, not a crowd.)
+	local margin = ffa ? max( 2, brain.outnumberMargin ) : brain.outnumberMargin
+	local crowded = enemyCount >= allyCount + margin
+	if ( seenCount > 0 && ( crowded || ( file.retreatOdds > 0.0 && enemyCount >= allyCount + 2 ) )
+		&& DecideRetreat( bot, brain, "crowd", crowded ) )
 		return enemyCenter * ( 1.0 / seenCount )
 
 	return null
 }
 
+// Modes where staying alive counts for more than the next trade: no team to cover a death (or a small one),
+// one life per round, or titans that can't be ejected from. Bots there are readier to back off, and stay
+// away until they have recovered. (Mode names, not constants: see BotManagerEnabledForMode.)
+function IsBotSurvivalMode()
+{
+	switch ( GameRules.GetGameMode() )
+	{
+		case "ps":
+		case "lf":
+		case "ffa":
+		case "gg":
+		case "bce":
+		case "wffa":
+		case "fireteam":
+		case "tffa":
+		case "tffa_turbo":
+		case "ttdm":
+		case "ttdm_turbo":
+		case "ttdm_auto":
+			return true
+	}
+	return false
+}
+
+// How much a bot goes by the learned record: the easiest ones hardly, high lethality fully.
+function GetTacticInfluence( brain )
+{
+	switch ( brain.lethality.level )
+	{
+		case 0:
+			return 0.25
+		case 1:
+			return 0.6
+		case 2:
+			return 0.85
+	}
+	return 1.0
+}
+
+// One of options, by the odds given and what has worked (mp/_pilotbots_tactics.nut; just the odds without it).
+function PickTactic( bot, brain, topic, options, weights, enemy )
+{
+	if ( "PilotBots_TacticPick" in getroottable() )
+	{
+		try { return PilotBots_TacticPick( topic, options, weights, GetTacticInfluence( brain ), enemy ) }
+		catch ( e ) { BotReportError( bot, "PilotBots_TacticPick", e ) }
+	}
+	local total = 0.0
+	foreach ( weight in weights )
+		total += weight
+	local roll = RandomFloat( 0.0, total )
+	foreach ( i, weight in weights )
+	{
+		roll -= weight
+		if ( roll <= 0.0 && weight > 0.0 )
+			return options[i]
+	}
+	return options[0]
+}
+
+// The bot went with option: its outcome is noted for the next time.
+function FollowTactic( bot, topic, option, enemy, duration )
+{
+	if ( !( "PilotBots_TacticBegin" in getroottable() ) )
+		return
+	try { PilotBots_TacticBegin( bot, topic, option, enemy, duration ) }
+	catch ( e ) { BotReportError( bot, "PilotBots_TacticBegin", e ) }
+}
+
+// -1..1, how deadly a spot has been for bots on this map (0 = unknown).
+function GetSpotRisk( pos )
+{
+	if ( !( "PilotBots_TacticSpotRisk" in getroottable() ) )
+		return 0.0
+	try { return PilotBots_TacticSpotRisk( pos ) }
+	catch ( e ) {}
+	return 0.0
+}
+
+function TacticRange( dist )
+{
+	return dist < 500.0 ? "near" : ( dist < 1500.0 ? "mid" : "far" )
+}
+
+// In a fight that is going badly (kind: "hurt" / "crowd" / "titan" / "npc"): true to back off, false to press on.
+// leaning: this bot's temperament says to back off. The answer is kept for a few seconds, so a bot that
+// decided to fight it out does. enemy: who it's about, the bot's target if left out.
+function DecideRetreat( bot, brain, kind, leaning, enemy = null )
+{
+	local now = Time()
+	local target = enemy != null ? enemy : brain.target
+	local duel = kind == "hurt" || kind == "crowd"
+	// Hurt isn't losing: a fight that can still be won is fought, whatever the temperament says.
+	if ( duel && GetDuelChance( bot, brain, target ) >= BOT_DUEL_WINNABLE )
+		return false
+	if ( kind in brain.tacticDecisions )
+	{
+		local held = brain.tacticDecisions[ kind ]
+		// (A group of NPCs is one fight, whichever of them is in front.)
+		if ( ( held.target == target || kind == "npc" ) && now < held.until )
+			return held.back
+	}
+	// Just came out of a retreat: no running in circles, unless it's the bot's nature to.
+	if ( !leaning && now - brain.fleeStartTime < BOT_TACTIC_RETREAT_GAP )
+		return false
+
+	// Nowhere to go but the open, with a pilot aiming at our back: fight on. Not noted as a choice, there was none.
+	if ( duel && !CanReachRetreat( bot, brain, target ) )
+	{
+		brain.tacticDecisions[ kind ] <- { back = false, target = target, until = now + BOT_TACTIC_HOLD * 0.5 }
+		return false
+	}
+
+	local back = leaning ? 0.9 : file.retreatOdds
+	// (Numbered: backing off on foot changed during 3.1.0's tests, and the record from before doesn't count. "3":
+	// only asked in fights that are being lost, with cover at hand.)
+	local topic = kind + ( kind == "titan" ? "_" : ( duel ? "3_" : "2_" ) ) + TacticRange( Distance( bot.GetOrigin(), target.GetOrigin() ) )
+	local option = PickTactic( bot, brain, topic, [ "press", "back" ], [ 1.0 - back, back ], target )
+	FollowTactic( bot, topic, option, target, BOT_TACTIC_FOLLOW )
+	brain.tacticDecisions[ kind ] <- { back = option == "back", target = target, until = now + BOT_TACTIC_HOLD }
+	return option == "back"
+}
+
+// 0..1, roughly how likely this pilot is to win the duel with enemy: both healths, who is aiming at whom, who has
+// a loaded weapon, and who else is in it. 0 against a titan.
+function GetDuelChance( bot, brain, enemy )
+{
+	if ( !IsValid( enemy ) || !IsAlive( enemy ) || !enemy.IsPlayer() || IsTitanEntity( enemy ) || bot.IsTitan() )
+		return 0.0
+
+	local own = bot.GetHealth().tofloat() / max( bot.GetMaxHealth(), 1 )
+	local theirs = enemy.GetHealth().tofloat() / max( enemy.GetMaxHealth(), 1 )
+	local chance = own / max( own + theirs, 0.01 )
+
+	if ( !IsLookingAt( enemy, bot ) )
+		chance += 0.2		// the first shots are free
+	if ( IsWeaponUnready( enemy ) )
+		chance += 0.15
+	if ( IsWeaponUnready( bot ) )
+		chance -= 0.25
+
+	// Others in it: enemies aiming at us, and team mates on the same enemy.
+	local eye = bot.EyePosition()
+	foreach ( other in SidePlayers( EnemySide( bot ) ) )
+	{
+		if ( other == enemy || !IsAlive( other ) || Distance( eye, other.GetOrigin() ) > BOT_OUTNUMBER_DIST || !IsLookingAt( other, bot ) )
+			continue
+		if ( CanSpotCloaked( bot, brain, other, Distance( eye, other.GetOrigin() ), false ) && CanSee( bot, eye, other ) )
+			chance -= other.IsTitan() ? 0.4 : 0.2
+	}
+	if ( file.sidesMode != BOT_SIDES_FFA )
+	{
+		local help = 0.0
+		foreach ( ally in SidePlayers( OwnSide( bot ) ) )
+		{
+			if ( ally != bot && IsAlive( ally ) && Distance( ally.GetOrigin(), enemy.GetOrigin() ) < BOT_OUTNUMBER_DIST && IsLookingAt( ally, enemy )
+				&& CanSee( ally, ally.EyePosition(), enemy ) )
+				help += 0.1
+		}
+		chance += min( help, 0.2 )
+	}
+	return max( 0.0, min( 1.0, chance ) )
+}
+
+// Reloading, or nothing left in the clip.
+function IsWeaponUnready( player )
+{
+	local weapon = player.GetActiveWeapon()
+	if ( !IsValid( weapon ) )
+		return true
+	return weapon.IsReloading() || ( GetWeaponClipSize( weapon ) > 0 && weapon.GetWeaponPrimaryClipCount() <= 0 )
+}
+
+// Can this pilot get out of enemy's sight without a long run in front of their gun?
+function CanReachRetreat( bot, brain, enemy )
+{
+	local origin = bot.GetOrigin()
+	if ( Distance( origin, enemy.GetOrigin() ) > BOT_RETREAT_SHOOT_DIST )
+		return true
+	local spot = FindRetreatSpot( bot, brain, enemy.GetOrigin() )
+	if ( spot == null )
+		return false
+	return Distance( origin, spot ) < BOT_RETREAT_RUN_MAX || !IsLookingAt( enemy, bot )
+}
+
+// Got away (not in Frontier Defense), nobody in sight, but not fit to fight yet (pilots heal, titan shields come
+// back): stay hidden a little longer.
+function WantsMoreRecovery( bot, brain, isTitan, hasVisibleTarget )
+{
+	local now = Time()
+	if ( file.retreatOdds <= 0.0 || brain.fleeDirect || hasVisibleTarget || now < brain.underFireUntil
+		|| now - brain.fleeStartTime > file.recoverMax )
+		return false
+	if ( !isTitan )
+		return bot.GetHealth() < bot.GetMaxHealth() * BOT_RECOVER_HEALTH
+	local soul = bot.GetTitanSoul()
+	if ( !IsValid( soul ) || soul.GetShieldHealthMax() <= 0 )
+		return false
+	return soul.GetShieldHealth() < soul.GetShieldHealthMax() * BOT_RECOVER_SHIELD
+}
+
+// A titan's health and shield together, over its full health.
+function GetTitanStrength( titan )
+{
+	local total = titan.GetHealth().tofloat()
+	local soul = titan.GetTitanSoul()
+	if ( IsValid( soul ) )
+		total += soul.GetShieldHealth()
+	return total / max( titan.GetMaxHealth(), 1 )
+}
+
 // Titans don't back off from pilots, grunts or their own damage (health doesn't come back;
-// they eject when it's over). Only a clear titan-count disadvantage makes them give ground.
+// they eject when it's over). Only a clear titan-count disadvantage makes them give ground, and in the
+// versus modes a titan duel being lost: the shield does come back (see DecideRetreat).
 function FindTitanThreatPosition( bot, brain, enemyTeam )
 {
 	local origin = bot.GetOrigin()
 	local eye = bot.EyePosition()
+
+	if ( file.retreatOdds > 0.0 && !brain.swatting && IsTitanEntity( brain.target ) )
+	{
+		local own = GetTitanStrength( bot )
+		if ( own < BOT_TACTIC_TITAN_HURT && GetTitanStrength( brain.target ) > own + 0.1 && DecideRetreat( bot, brain, "titan", false ) )
+			return brain.target.GetOrigin()
+	}
 
 	local enemyCount = 0
 	local enemyCenter = Vector( 0, 0, 0 )
@@ -5236,12 +5815,15 @@ function FindTitanThreatPosition( bot, brain, enemyTeam )
 	{
 		if ( !IsAlive( titan ) || !CanSee( bot, eye, titan ) )
 			continue
+		// (No teams: the ones busy with each other don't count.)
+		if ( file.sidesMode == BOT_SIDES_FFA && titan != brain.target && !IsLookingAt( titan, bot ) )
+			continue
 		enemyCount++
 		enemyCenter = enemyCenter + titan.GetOrigin()
 	}
 
 	// Ourselves included.
-	local allyCount = GetTitansOfTeam( bot.GetTeam(), origin, BOT_TITAN_OUTNUMBER_RADIUS ).len()
+	local allyCount = GetTitansOfTeam( OwnSide( bot ), origin, BOT_TITAN_OUTNUMBER_RADIUS ).len()
 	if ( enemyCount > 0 && enemyCount >= allyCount + brain.lethality.titan.outnumberMargin )
 		return enemyCenter * ( 1.0 / enemyCount )
 
@@ -5262,8 +5844,9 @@ function FindNukeThreat( bot )
 			file.nukes.remove( i )
 			continue
 		}
-		// The blast only hurts the other team.
-		if ( nuke.team != team && Distance( origin, nuke.pos ) < BOT_NUKE_DANGER_RADIUS )
+		// The blast only hurts the other team (with no teams, everyone but whose titan it was).
+		local hurtsUs = file.sidesMode == BOT_SIDES_FFA ? !( "owner" in nuke ) || nuke.owner != bot : nuke.team != team
+		if ( hurtsUs && Distance( origin, nuke.pos ) < BOT_NUKE_DANGER_RADIUS )
 			return nuke
 	}
 	return null
@@ -5271,8 +5854,8 @@ function FindNukeThreat( bot )
 
 function GetEnemyTitansNear( enemyTeam, origin, radius )
 {
-	local titans = GetNPCArrayEx( "npc_titan", enemyTeam, origin, BOT_FLEE_TITAN_RADIUS )
-	foreach ( player in GetPlayerArrayOfTeam( enemyTeam ) )
+	local titans = SideNPCs( "npc_titan", enemyTeam, origin, BOT_FLEE_TITAN_RADIUS )
+	foreach ( player in SidePlayers( enemyTeam ) )
 	{
 		if ( IsAlive( player ) && player.IsTitan() && Distance( origin, player.GetOrigin() ) < radius )
 			titans.append( player )
@@ -5288,8 +5871,86 @@ function StartFleeing( bot, brain, threatPos, duration, direct )
 	brain.fleeUntil = Time() + duration
 	brain.fleeFrom = threatPos
 	brain.fleeDirect = direct
-	brain.fleeGoal = direct ? null : ChooseFleeGoal( bot, threatPos )
+	if ( direct )
+	{
+		brain.fleeGoal = null
+		brain.fleeCover = false
+		brain.nextRepathTime = 0.0
+		return
+	}
+	PickRetreatGoal( bot, brain, threatPos )
+	// The tactical ability is there for this: no waiting for the next time to think about it.
+	if ( !bot.IsTitan() )
+		brain.nextTacticalTime = min( brain.nextTacticalTime, Time() - 0.01 )
+}
+
+// Where to back off to. On foot, the nearest spot the enemies in sight can't see: every second in the open with
+// our back to them is the dangerous part. None around (or in a titan): somewhere far, as ChooseFleeGoal finds it.
+function PickRetreatGoal( bot, brain, threatPos )
+{
+	brain.nextFleePick = Time() + BOT_RETREAT_REPICK
 	brain.nextRepathTime = 0.0
+	brain.fleeCover = false
+	if ( !bot.IsTitan() )
+	{
+		local spot = FindRetreatSpot( bot, brain, threatPos )
+		if ( spot != null )
+		{
+			brain.fleeGoal = spot
+			brain.fleeCover = true
+			return
+		}
+	}
+	brain.fleeGoal = ChooseFleeGoal( bot, threatPos )
+}
+
+// The nearest spot on foot out of sight of threatPos and the other enemies in view, or null.
+function FindRetreatSpot( bot, brain, threatPos )
+{
+	// (Just looked for while deciding.)
+	local last = brain.retreatSpot
+	if ( last != null && last.time == Time() && Distance( last.threat, threatPos ) < 50.0 )
+		return last.pos
+
+	local extra = []
+	local eye = bot.EyePosition()
+	foreach ( enemy in SidePlayers( EnemySide( bot ) ) )
+	{
+		if ( extra.len() >= 3 )
+			break
+		if ( IsAlive( enemy ) && Distance( eye, enemy.GetOrigin() ) < BOT_RETREAT_SHOOT_DIST && Distance( enemy.GetOrigin(), threatPos ) > 50.0
+			&& CanSpotCloaked( bot, brain, enemy, Distance( eye, enemy.GetOrigin() ), false ) && CanSee( bot, eye, enemy ) )
+			extra.append( enemy.GetOrigin() )
+	}
+	local spot = FindCoverSpot( bot, threatPos, { extra = extra, needPeek = false, minThreatDist = 200.0
+		maxRadius = BOT_RETREAT_COVER_DIST, eyeHeight = brain.threatIsTitan ? 180.0 : 56.0 } )
+	local pos = spot != null ? spot.pos : null
+	brain.retreatSpot = { pos = pos, threat = threatPos, time = Time() }
+	return pos
+}
+
+// Made it to the spot out of sight we were backing off to.
+function IsHidingFromFlee( bot, brain )
+{
+	return brain.fleeing && !brain.fleeDirect && brain.fleeCover && brain.fleeGoal != null
+		&& Distance2D( bot.GetOrigin(), brain.fleeGoal ) < BOT_RETREAT_REACHED
+}
+
+// Backing off with the enemy in sight and cover not at hand: facing them and shooting on the way (the feet keep
+// going where they were going, see BOT_INPUT_FOLLOWS_AIM). Not cloaked, that would give us away.
+function ShootsWhileFleeing( bot, brain, hasVisibleTarget )
+{
+	if ( !hasVisibleTarget || brain.fleeDirect || brain.fleeGoal == null || bot.IsTitan() || IsCloaked( bot )
+		|| IsTitanEntity( brain.target ) || brain.wrPhase != "none" || brain.roofHop != null )
+		return false
+	if ( IsHidingFromFlee( bot, brain ) )
+		return true
+	local weapon = bot.GetActiveWeapon()
+	if ( !IsValid( weapon ) || weapon.IsReloading() || ( GetWeaponClipSize( weapon ) > 0 && weapon.GetWeaponPrimaryClipCount() <= 0 ) )
+		return false
+	local origin = bot.GetOrigin()
+	return Distance( origin, brain.target.GetOrigin() ) < BOT_RETREAT_SHOOT_DIST
+		&& !( brain.fleeCover && Distance2D( origin, brain.fleeGoal ) < BOT_RETREAT_SPRINT_DIST )
 }
 
 function StopFleeing( brain )
@@ -5297,6 +5958,7 @@ function StopFleeing( brain )
 	brain.fleeing = false
 	brain.fleeFrom = null
 	brain.fleeGoal = null
+	brain.fleeCover = false
 	brain.threatIsTitan = false
 	brain.path = []
 	brain.pathIndex = 0
@@ -5316,7 +5978,7 @@ function ChooseFleeGoal( bot, threatPos )
 	local currentDist = Distance( origin, threatPos )
 	local threatEye = threatPos + Vector( 0, 0, 48 )
 	local best = null
-	local bestScore = -1.0
+	local bestScore = -1.0e9
 	for ( local i = 0; i < BOT_FLEE_CANDIDATES; i++ )
 	{
 		local pos = GetNodeVector( RandomInt( nodeCount ) )
@@ -5341,6 +6003,8 @@ function ChooseFleeGoal( bot, threatPos )
 			score += BOT_FLEE_INDOOR_BONUS
 		if ( hidden )
 			score += BOT_FLEE_HIDDEN_BONUS
+		// Not into a place where bots keep dying.
+		score -= GetSpotRisk( pos ) * BOT_SPOT_RISK_WEIGHT
 
 		if ( score > bestScore )
 		{
@@ -5488,7 +6152,7 @@ function ChooseGoal( bot, brain, isTitan )
 			if ( isTitan )
 				return prey.GetOrigin()
 
-			local lead = GetIntel( bot.GetTeam(), prey )
+			local lead = GetIntel( IntelKey( bot ), prey )
 			if ( lead != null )
 			{
 				if ( Distance( bot.GetOrigin(), lead.pos ) > BOT_INTEL_CLEAR_DIST )
@@ -5504,7 +6168,7 @@ function ChooseGoal( bot, brain, isTitan )
 					return huntGoal
 				}
 				// Got there and nobody's around: the lead went cold.
-				ClearIntel( bot.GetTeam(), prey )
+				ClearIntel( IntelKey( bot ), prey )
 				brain.prey = null
 			}
 		}
@@ -5609,7 +6273,7 @@ function ChoosePrey( bot, brain )
 
 	// Pilots only hunt enemies the team has a lead on (see ReportIntel); no lead = no prey,
 	// and the bot roams instead.
-	local leads = GetTeamIntel( bot.GetTeam() )
+	local leads = GetTeamIntel( bot )
 	if ( brain.prey != null && IsValid( brain.prey ) && IsAlive( brain.prey ) && Time() < brain.preyUntil && brain.prey in leads )
 		return brain.prey
 
@@ -5668,8 +6332,9 @@ function GetIntel( team, enemy )
 // The team's live leads (stale and dead ones dropped). Also where the radar-like ping happens:
 // every so often one random enemy pilot's rough position becomes known, which keeps the match
 // moving when nobody has seen anyone for a while.
-function GetTeamIntel( team )
+function GetTeamIntel( bot )
 {
+	local team = IntelKey( bot )
 	if ( !( team in file.intel ) )
 		file.intel[ team ] <- {}
 	local leads = file.intel[ team ]
@@ -5680,8 +6345,11 @@ function GetTeamIntel( team )
 	if ( now > file.nextIntelPing[ team ] )
 	{
 		file.nextIntelPing[ team ] = now + RandomFloat( BOT_INTEL_PING_MIN, BOT_INTEL_PING_MAX )
+		// Live Fire's rounds are short and nobody comes back: the last ones alive have to find each other.
+		if ( GameRules.GetGameMode() == "lf" )
+			file.nextIntelPing[ team ] = now + RandomFloat( BOT_INTEL_PING_MIN, BOT_INTEL_PING_MAX ) * BOT_INTEL_PING_LF_SCALE
 		local enemies = []
-		foreach ( enemy in GetPlayerArrayOfTeam( GetOtherTeam( team ) ) )
+		foreach ( enemy in SidePlayers( EnemySide( bot ) ) )
 		{
 			if ( IsAlive( enemy ) )
 				enemies.append( enemy )
@@ -5709,10 +6377,11 @@ function GetTeamIntel( team )
 function GetTeammateBrains( bot )
 {
 	local result = []
-	local team = bot.GetTeam()
+	if ( file.sidesMode == BOT_SIDES_FFA )
+		return result
 	foreach ( other, otherBrain in file.brains )
 	{
-		if ( other != bot && IsValid( other ) && IsAlive( other ) && other.GetTeam() == team )
+		if ( other != bot && IsValid( other ) && IsAlive( other ) && !BotIsEnemy( bot, other ) )
 			result.append( { bot = other, brain = otherBrain } )
 	}
 	return result
@@ -5757,7 +6426,7 @@ function GetAllySpacingPush( bot, radius = BOT_ALLY_SPACING_DIST, strength = BOT
 	local origin = bot.GetOrigin()
 	local push = Vector( 0, 0, 0 )
 	local found = false
-	foreach ( ally in GetPlayerArrayOfTeam( bot.GetTeam() ) )
+	foreach ( ally in SidePlayers( OwnSide( bot ) ) )
 	{
 		if ( ally == bot || !IsAlive( ally ) || ally.IsTitan() )
 			continue
@@ -5781,7 +6450,7 @@ function FindNearestEnemyTitan( bot )
 	local origin = bot.GetOrigin()
 	local nearest = null
 	local nearestDist = 0.0
-	foreach ( titan in GetTitansOfTeam( GetOtherTeam( bot.GetTeam() ), origin, -1 ) )
+	foreach ( titan in GetTitansOfTeam( EnemySide( bot ), origin, -1 ) )
 	{
 		if ( !IsAlive( titan ) )
 			continue
@@ -5953,7 +6622,7 @@ function FindEmbarkTitan( bot )
 	if ( !IsValid( soul ) || soul.IsEjecting() )
 		return null
 	local rider = soul.GetRiderEnt()
-	if ( IsValid( rider ) && rider.GetTeam() != bot.GetTeam() )
+	if ( IsValid( rider ) && BotIsEnemy( bot, rider ) )
 		return null
 	if ( Distance( bot.GetOrigin(), pet.GetOrigin() ) > BOT_EMBARK_MAX_DIST )
 		return null
@@ -6086,8 +6755,8 @@ function ScanTitanFight( bot, brain )
 	brain.nextTitanScan = now + BOT_TITAN_SCAN_INTERVAL
 
 	local origin = bot.GetOrigin()
-	local enemies = GetTitansOfTeam( GetOtherTeam( bot.GetTeam() ), origin, BOT_TITAN_FIGHT_RADIUS )
-	local allies = GetTitansOfTeam( bot.GetTeam(), origin, BOT_TITAN_FIGHT_RADIUS )
+	local enemies = GetTitansOfTeam( EnemySide( bot ), origin, BOT_TITAN_FIGHT_RADIUS )
+	local allies = GetTitansOfTeam( OwnSide( bot ), origin, BOT_TITAN_FIGHT_RADIUS )
 
 	local fight = false
 	foreach ( enemy in enemies )
@@ -7026,9 +7695,23 @@ function ChooseAction( bot, brain, p )
 
 	if ( p.hasEnemy )
 	{
-		// Grunts, spectres and titans: the same fight for every temperament.
+		// Grunts, spectres and titans: the same fight for every temperament. NPCs that are more than fodder
+		// (see GetNPCThreat) are fought from cover, unless the bot goes for pushing in.
 		if ( !p.enemyIsPilot )
+		{
+			local npcs = p.onObjective || IsTitanEntity( brain.target ) ? null : GetNPCThreat( bot, brain )
+			if ( npcs != null && WantsNPCStandoff( bot, brain, npcs ) )
+			{
+				if ( now >= brain.nextCoverTime && ( p.underFire || p.health < BOT_NPC_COVER_HEALTH ) && TryStartCover( bot, brain, npcs.pos ) )
+				{
+					brain.cover.cooldown = BOT_NPC_COVER_COOLDOWN
+					return { mode = "survive", action = "cover" }
+				}
+				if ( p.clipFrac < BOT_RELOAD_FRAC && p.enemyDist > BOT_RELOAD_MIN_ENEMY_DIST )
+					return { mode = "combat", action = "reload" }
+			}
 			return { mode = "combat", action = "attack" }
+		}
 
 		local enemyPos = brain.target.GetOrigin()
 
@@ -7111,6 +7794,15 @@ function ExecuteAction( bot, brain, p, d )
 			plan.holdFire = true
 			break
 
+		case "retreat":
+			// Out of sight: down, and a full clip for when they come round the corner.
+			if ( IsHidingFromFlee( bot, brain ) && !p.hasEnemy )
+			{
+				plan.crouch = true
+				brain.wantReload = true
+			}
+			break
+
 		case "flank":
 			plan.goal = brain.flankRoof != null ? GetRoofSpotStage( bot, brain, brain.flankRoof ) : brain.flankPoint
 			plan.disengage = true
@@ -7189,6 +7881,7 @@ function TryStartCover( bot, brain, threatPos, opts = null )
 		peekArrived = 0.0	// titan cover: when we got onto the peek spot (0 = not yet this peek)
 		peekClip = -1		// titan cover: anti-titan clip when the peek started (a drop = we got a shot off)
 		peekShot = false	// titan cover: shot fired this peek, duck back
+		cooldown = BOT_COVER_COOLDOWN	// before the next cover, once this one is over
 	}
 	return true
 }
@@ -7263,7 +7956,7 @@ function CoverTick( bot, brain, p, plan )
 
 	if ( now > c.expire )
 	{
-		EndCover( brain, BOT_COVER_COOLDOWN )
+		EndCover( brain, c.cooldown )
 		return
 	}
 	// The titan fight moved away before we even got there.
@@ -7318,7 +8011,7 @@ function CoverTick( bot, brain, p, plan )
 			// Seen while hiding: the spot is no good any more.
 			else if ( p.hasEnemy && now - c.phaseStart > 0.5 )
 			{
-				EndCover( brain, BOT_COVER_COOLDOWN * 0.5 )
+				EndCover( brain, c.cooldown * 0.5 )
 				break
 			}
 			if ( now > c.until )
@@ -7780,7 +8473,8 @@ function ChooseRoutePoint( bot, brain, preyPos, side )
 
 // Somewhere around the enemy, at an angle from where we are now (or above it), to come back
 // into a crowded fight from a new direction.
-function ChooseRepositionPoint( bot, brain, enemyPos )
+// (Snipers ask for their own distance and a smaller step aside, see UpdateSniperMove.)
+function ChooseRepositionPoint( bot, brain, enemyPos, radiusMin = BOT_REPOSITION_RADIUS_MIN, radiusMax = BOT_REPOSITION_RADIUS_MAX, yawMin = 0.8, yawMax = 1.8 )
 {
 	local nav = GetNavCache()
 	if ( nav.positions.len() == 0 )
@@ -7793,8 +8487,8 @@ function ChooseRepositionPoint( bot, brain, enemyPos )
 	local spots = []
 	for ( local i = 0; i < BOT_TACTIC_SAMPLES; i++ )
 	{
-		local yaw = baseYaw + side * RandomFloat( 0.8, 1.8 )
-		local radius = RandomFloat( BOT_REPOSITION_RADIUS_MIN, BOT_REPOSITION_RADIUS_MAX )
+		local yaw = baseYaw + side * RandomFloat( yawMin, yawMax )
+		local radius = RandomFloat( radiusMin, radiusMax )
 		spots.append( enemyPos + Vector( cos( yaw ) * radius, sin( yaw ) * radius, 0 ) )
 	}
 	// Scored as a route from here to the enemy: elevated / covered / wide as the style wants.
@@ -7874,7 +8568,7 @@ function UpdateReposition( bot, brain, hasVisibleTarget )
 
 	local eye = bot.EyePosition()
 	local enemies = 0
-	foreach ( enemy in GetPlayerArrayOfTeam( GetOtherTeam( bot.GetTeam() ) ) )
+	foreach ( enemy in SidePlayers( EnemySide( bot ) ) )
 	{
 		if ( !IsAlive( enemy ) || enemy.IsTitan() )
 			continue
@@ -7884,7 +8578,7 @@ function UpdateReposition( bot, brain, hasVisibleTarget )
 	}
 	local allies = 0
 	local alliesClose = 0
-	foreach ( ally in GetPlayerArrayOfTeam( bot.GetTeam() ) )
+	foreach ( ally in SidePlayers( OwnSide( bot ) ) )
 	{
 		if ( ally == bot || !IsAlive( ally ) || ally.IsTitan() )
 			continue
@@ -7904,10 +8598,11 @@ function UpdateReposition( bot, brain, hasVisibleTarget )
 
 // Head for a point around enemyPos at a new angle (from above, for high-style bots), for a while.
 // False if no such point was found.
-function StartReposition( bot, brain, enemyPos )
+function StartReposition( bot, brain, enemyPos, point = null )
 {
 	local now = Time()
-	local point = ChooseRepositionPoint( bot, brain, enemyPos )
+	if ( point == null )
+		point = ChooseRepositionPoint( bot, brain, enemyPos )
 	if ( point == null )
 		return false
 	brain.repositionPoint = point.pos
@@ -7917,6 +8612,62 @@ function StartReposition( bot, brain, enemyPos )
 	if ( brain.routeStyle == "high" && point.elevation >= BOT_VANTAGE_MIN_ELEVATION )
 		brain.flankElevation = point.elevation
 	return true
+}
+
+function IsBotSniperWeapon( weapon )
+{
+	if ( !IsValid( weapon ) )
+		return false
+	local weaponClass = weapon.GetWeaponClassName()
+	return weaponClass == BOT_SNIPER_CLASS || weaponClass == BOT_DMR_CLASS
+}
+
+// How far from its target a sniper wants to be, picked once per target by what has worked.
+function GetSnipeDist( bot, brain )
+{
+	if ( brain.target != null && brain.snipeFor != brain.target )
+	{
+		brain.snipeFor = brain.target
+		local option = PickTactic( bot, brain, "snipe", [ "mid", "far", "long" ], [ 0.35, 0.4, 0.25 ], brain.target )
+		brain.snipeDist = option == "mid" ? BOT_SNIPE_DIST_MID : ( option == "far" ? BOT_SNIPE_DIST_FAR : BOT_SNIPE_DIST_LONG )
+		FollowTactic( bot, "snipe", option, brain.target, BOT_TACTIC_FOLLOW * 1.5 )
+	}
+	return brain.snipeDist
+}
+
+// A shot gives a sniper's spot away: stay on it or shoot the next one from somewhere else at about the same
+// distance, by what has worked.
+function UpdateSniperMove( bot, brain, hasVisibleTarget )
+{
+	local weapon = bot.GetActiveWeapon()
+	if ( !IsBotSniperWeapon( weapon ) )
+	{
+		brain.snipeClip = -1
+		return
+	}
+	local clip = weapon.GetWeaponPrimaryClipCount()
+	if ( brain.snipeClip >= 0 && clip < brain.snipeClip )
+		brain.snipeShots += brain.snipeClip - clip
+	brain.snipeClip = clip
+
+	local needed = weapon.GetWeaponClassName() == BOT_SNIPER_CLASS ? 1 : BOT_SNIPE_MOVE_SHOTS_DMR
+	local now = Time()
+	if ( brain.snipeShots < needed || now < brain.nextRepositionTime || now < brain.repositionUntil
+		|| brain.fleeing || brain.cpOnPoint || brain.cover != null || !hasVisibleTarget
+		|| !brain.target.IsPlayer() || IsTitanEntity( brain.target ) )
+		return
+	brain.snipeShots = 0
+	local enemyPos = brain.target.GetOrigin()
+	if ( Distance( bot.GetOrigin(), enemyPos ) < BOT_SNIPE_MOVE_MIN_DIST )
+		return
+	local option = PickTactic( bot, brain, "snipemove", [ "stay", "move" ], [ 0.55, 0.45 ], brain.target )
+	if ( option == "move" )
+	{
+		local point = ChooseRepositionPoint( bot, brain, enemyPos, brain.snipeDist * 0.8, brain.snipeDist * 1.2, 0.25, 0.8 )
+		if ( point == null || !StartReposition( bot, brain, enemyPos, point ) )
+			return
+	}
+	FollowTactic( bot, "snipemove", option, brain.target, BOT_TACTIC_FOLLOW )
 }
 
 // Overwatch: hold an elevated point for a while, watching the area where the prey was last
@@ -7933,7 +8684,7 @@ function IsHoldingVantage( bot, brain, hasVisibleTarget )
 		brain.holdRoam = false
 		return false
 	}
-	local lead = ( brain.prey != null && IsValid( brain.prey ) ) ? GetIntel( bot.GetTeam(), brain.prey ) : null
+	local lead = ( brain.prey != null && IsValid( brain.prey ) ) ? GetIntel( IntelKey( bot ), brain.prey ) : null
 	// (Up on a roof, the prey coming close is the point of being up there, not a reason to leave.)
 	local leadClose = lead != null && Distance( bot.GetOrigin(), lead.pos ) < BOT_VANTAGE_BREAK_DIST && !IsBotUpHigh( bot, brain )
 	if ( Time() < brain.underFireUntil || leadClose || ( lead == null && !brain.holdRoam ) )
@@ -9125,6 +9876,7 @@ function ChooseExploreGoal( bot, brain )
 	local bestElevation = 0.0
 	local heightWeight = brain.routeStyle == "high" ? 1.0 : brain.roofLove
 	local centerBias = bot.IsTitan() ? 0.0 : brain.lethality.pilot.centerBias
+	local sniper = !bot.IsTitan() && IsBotSniperWeapon( GetBotPilotPrimaryWeapon( bot ) )
 	local candidates = BOT_EXPLORE_CANDIDATES + ( brain.roofLove >= 0.5 ? BOT_ROOF_EXTRA_CANDIDATES : 0 )
 	for ( local i = 0; i < candidates; i++ )
 	{
@@ -9142,6 +9894,12 @@ function ChooseExploreGoal( bot, brain )
 		score += min( elevation, BOT_HIGH_ELEVATION_MAX ) * BOT_HIGH_ELEVATION_BONUS * heightWeight
 		if ( elevation >= BOT_VANTAGE_MIN_ELEVATION )
 			score += BOT_ROOF_GOAL_BONUS * brain.roofLove
+		// Snipers: high spots, and the ones bots have been killing from. In the versus modes everyone
+		// keeps off the places where bots keep dying.
+		if ( sniper && elevation >= BOT_VANTAGE_MIN_ELEVATION )
+			score += BOT_SNIPE_PERCH_BONUS
+		if ( sniper || file.retreatOdds > 0.0 )
+			score -= GetSpotRisk( pos ) * BOT_SPOT_RISK_WEIGHT
 		// Pilots: up where a wallrun (or a wallrun climb) gets us, worth going for, by taste.
 		if ( !bot.IsTitan() && elevation >= BOT_CLIMB_MIN_HEIGHT && elevation <= BOT_CLIMB_WALLRUN_MAX_HEIGHT )
 			score += BOT_WR_REACH_BONUS * brain.wallLove * WallrunStyleFactor( brain )
@@ -9601,7 +10359,7 @@ function ScoreHighRoute( bot, brain, dest, purpose, preyPos, entry, team, ground
 			risk += BOT_ROUTE_RISK_UNDER_FIRE
 		// An enemy known to be near the foot would catch us on the wall. (The team's leads read
 		// straight from file.intel: GetTeamIntel would also roll the radar ping.)
-		local myTeam = bot.GetTeam()
+		local myTeam = IntelKey( bot )
 		if ( myTeam in file.intel )
 		{
 			foreach ( enemy, lead in file.intel[ myTeam ] )
@@ -9782,7 +10540,7 @@ function RouteFallbackToGround( bot, brain, why, climbFailed )
 function ChooseHuntGoal( bot )
 {
 	local enemies = []
-	foreach ( enemy in GetPlayerArrayOfTeam( GetOtherTeam( bot.GetTeam() ) ) )
+	foreach ( enemy in SidePlayers( EnemySide( bot ) ) )
 	{
 		if ( IsAlive( enemy ) )
 			enemies.append( enemy )
@@ -10930,6 +11688,8 @@ function IsVoidAt( bot, pos )
 // bot stops where it is. Returns the adjusted { forward, side, pressed }.
 function AvoidVoid( bot, brain, forward, side, pressed )
 {
+	if ( bot.IsTitan() )
+		return AvoidVoidTitan( bot, brain, forward, side, pressed )
 	local result = { forward = forward, side = side, pressed = pressed }
 	// (IsOnGround can be true on a wall: a wall over a pit is no reason to stop.)
 	if ( !bot.IsOnGround() || bot.IsWallRunning() )
@@ -10975,23 +11735,26 @@ function AvoidVoid( bot, brain, forward, side, pressed )
 			return result
 		}
 	}
-	// A titan is wider and a dash carries it much further: look further ahead.
-	local isTitan = bot.IsTitan()
-	local ahead = isTitan ? BOT_VOID_AHEAD_TITAN : BOT_VOID_AHEAD
+	local ahead = BOT_VOID_AHEAD
 	if ( !IsVoidAt( bot, origin + dir * ahead ) )
+	{
+		// Floor to walk on, but a jump would come down past it.
+		if ( ( pressed & BOT_IN_JUMP ) != 0 && IsVoidAt( bot, origin + dir * BOT_VOID_AHEAD_JUMP ) && !IsVoidAt( bot, origin ) )
+			result.pressed = pressed & ~BOT_IN_JUMP
 		return result
+	}
 	// The floor we're standing on reads as void too: the probe can't see this kind of floor, so it
 	// says nothing about the floor ahead either. (Stopped dead here, bots stood in the Runoff canal.)
 	if ( IsVoidAt( bot, origin ) )
 		return result
 
-	// Whatever sent us this way (running across "roofs", a window, a leap, a wallrun, a dash) is off for a while.
+	// Whatever sent us this way (running across "roofs", a window, a leap, a wallrun) is off for a while.
 	brain.offGraphBlockedUntil = Time() + BOT_OFFGRAPH_BLOCK_TIME
 	brain.windowExitUntil = 0.0
 	brain.climbUntil = 0.0
 	brain.climbIsLedge = false
 	ResetWallrunPlan( bot, brain, "void" )
-	result.pressed = pressed & ~( isTitan ? BOT_IN_DODGE : BOT_IN_JUMP )
+	result.pressed = pressed & ~BOT_IN_JUMP
 	result.forward = 0.0
 	result.side = 0.0
 	if ( brain.pathIndex < brain.path.len() )
@@ -11005,6 +11768,87 @@ function AvoidVoid( bot, brain, forward, side, pressed )
 		}
 	}
 	return result
+}
+
+// The same for a titan: its hull is wide, it slides on after a dash, and a dash goes a long way. The dash is
+// dropped if there's a pit anywhere along it; walking at one, the closest way round is taken; sliding at one,
+// or already hanging over the edge, it pushes back.
+function AvoidVoidTitan( bot, brain, forward, side, pressed )
+{
+	local result = { forward = forward, side = side, pressed = pressed }
+	if ( !bot.IsOnGround() )
+		return result
+	local origin = bot.GetOrigin()
+
+	// Its middle is past the edge, standing on part of the hull: back to the side with a floor. With none on any
+	// side this is a floor the probe can't see, which says nothing about the floor ahead either.
+	if ( IsVoidAt( bot, origin ) )
+	{
+		local back = Vector( 0, 0, 0 )
+		for ( local i = 0; i < 8; i++ )
+		{
+			local out = Vector( cos( i * PI / 4.0 ), sin( i * PI / 4.0 ), 0 )
+			if ( !IsVoidAt( bot, origin + out * BOT_VOID_HULL_TITAN ) )
+				back = back + out
+		}
+		if ( Length2D( back ) < 0.1 )
+			return result
+		return TitanVoidMove( brain, back, pressed )
+	}
+
+	// Still sliding (a dash, a shove): towards a pit, push against it.
+	local velocity = bot.GetVelocity()
+	local speed = Length2D( velocity )
+	if ( speed > BOT_VOID_SLIDE_SPEED && !IsTitanWayClear( bot, origin, Normalize2D( velocity ), speed * BOT_VOID_SLIDE_TIME ) )
+		return TitanVoidMove( brain, velocity * -1.0, pressed )
+
+	local dir = InputToWorldDir( brain.yaw, forward, side )
+	// (With no move input a dash goes forward.)
+	local dashDir = dir != null ? dir : InputToWorldDir( brain.yaw, 1.0, 0.0 )
+	if ( ( pressed & BOT_IN_DODGE ) != 0 && !IsTitanWayClear( bot, origin, dashDir, BOT_VOID_DASH_TITAN ) )
+		result.pressed = pressed & ~BOT_IN_DODGE
+	if ( dir == null || IsTitanWayClear( bot, origin, dir, BOT_VOID_AHEAD_TITAN ) )
+		return result
+
+	// Round it: the route's next point, else the smallest turn that is clear.
+	if ( brain.pathIndex < brain.path.len() )
+	{
+		local toNode = brain.path[ brain.pathIndex ] - origin
+		if ( Length2D( toNode ) > 1.0 && IsTitanWayClear( bot, origin, Normalize2D( toNode ), BOT_VOID_AHEAD_TITAN ) )
+			return TitanVoidMove( brain, toNode, pressed )
+	}
+	foreach ( turn in [ 40.0, -40.0, 80.0, -80.0, 120.0, -120.0 ] )
+	{
+		local rad = turn * PI / 180.0
+		local turned = Vector( dir.x * cos( rad ) - dir.y * sin( rad ), dir.x * sin( rad ) + dir.y * cos( rad ), 0 )
+		if ( IsTitanWayClear( bot, origin, turned, BOT_VOID_AHEAD_TITAN ) )
+			return TitanVoidMove( brain, turned, pressed )
+	}
+	result.forward = 0.0
+	result.side = 0.0
+	result.pressed = pressed & ~BOT_IN_DODGE
+	return result
+}
+
+function TitanVoidMove( brain, dir, pressed )
+{
+	local relative = MoveDirRelativeToView( dir, brain.yaw )
+	return { forward = relative.forward, side = relative.side, pressed = pressed & ~BOT_IN_DODGE }
+}
+
+// No pit along dir (unit length) for reach, nor under either shoulder on the first step.
+function IsTitanWayClear( bot, origin, dir, reach )
+{
+	local shoulder = Vector( -dir.y, dir.x, 0 ) * BOT_VOID_HULL_TITAN
+	local first = origin + dir * BOT_VOID_STEP_TITAN
+	if ( IsVoidAt( bot, first + shoulder ) || IsVoidAt( bot, first - shoulder ) )
+		return false
+	for ( local ahead = BOT_VOID_STEP_TITAN; ahead <= reach; ahead += BOT_VOID_STEP_TITAN )
+	{
+		if ( IsVoidAt( bot, origin + dir * ahead ) )
+			return false
+	}
+	return true
 }
 
 // The inverse: the world-space unit direction a forward/side input moves in, or null for no input.
@@ -11722,8 +12566,10 @@ function GetPilotCombatMove( bot, brain, targetIsTitan )
 	local dist = max( Length2D( toTarget ), 1.0 )
 	local dir = Vector( toTarget.x / dist, toTarget.y / dist, 0 )
 	// Grunts and spectres are no match for a pilot: push right in on them (shooting on the way,
-	// kicking when close) instead of trading shots from cover like against another pilot.
-	local vsInfantry = !targetIsTitan && !brain.target.IsPlayer()
+	// kicking when close) instead of trading shots from cover like against another pilot. Not on what flies,
+	// nor on a dangerous group the bot is keeping back from (see WantsNPCStandoff): weapon range, as with a pilot.
+	local vsInfantry = !targetIsTitan && !brain.target.IsPlayer() && !IsFOAirTarget( brain.target )
+		&& !( brain.npcStandoff && Time() < brain.npcFightUntil )
 	// A suicide spectre: never let it close in. Back off while side-stepping (it runs straight at
 	// us), hold and shoot once it's far enough.
 	if ( IsBotSuicideSpectre( brain.target ) )
@@ -11794,6 +12640,8 @@ function GetPilotCombatMove( bot, brain, targetIsTitan )
 		// except from a titan: give ground to keep it at anti-titan range.
 		local holdRadial = dist > preferred + BOT_COMBAT_RANGE_SLACK * 2 ? 1.0 : 0.0
 		if ( targetIsTitan && dist < preferred - BOT_COMBAT_RANGE_SLACK )
+			holdRadial = -BOT_COMBAT_RADIAL_SPEED
+		else if ( !targetIsTitan && dist < preferred * BOT_SNIPE_BACK_OFF && IsBotSniperWeapon( bot.GetActiveWeapon() ) )
 			holdRadial = -BOT_COMBAT_RADIAL_SPEED
 		return Vector( -dir.y, dir.x, 0 ) * brain.strafeDir + dir * holdRadial
 	}
@@ -11935,7 +12783,7 @@ function ChooseTitanOrbitDir( bot, dirToTarget, fallback )
 	local origin = bot.GetOrigin()
 	local nearest = null
 	local nearestDist = 0.0
-	foreach ( ally in GetTitansOfTeam( bot.GetTeam(), origin, BOT_TITAN_COMBAT_SPACING_DIST * 1.5 ) )
+	foreach ( ally in GetTitansOfTeam( OwnSide( bot ), origin, BOT_TITAN_COMBAT_SPACING_DIST * 1.5 ) )
 	{
 		if ( ally == bot )
 			continue
@@ -11959,7 +12807,7 @@ function GetTitanSpacingPush( bot, radius = BOT_TITAN_SPACING_DIST )
 	local origin = bot.GetOrigin()
 	local push = Vector( 0, 0, 0 )
 	local found = false
-	foreach ( ally in GetTitansOfTeam( bot.GetTeam(), origin, radius ) )
+	foreach ( ally in GetTitansOfTeam( OwnSide( bot ), origin, radius ) )
 	{
 		if ( ally == bot )
 			continue
@@ -11996,7 +12844,7 @@ function UpdateTitanReposition( bot, brain, hasVisibleTarget )
 	brain.nextBrawlCheck = now + BOT_BRAWL_CHECK_INTERVAL
 
 	// The list includes this bot's own titan.
-	local allies = GetTitansOfTeam( bot.GetTeam(), bot.GetOrigin(), BOT_TITAN_BUNCHED_DIST ).len() - 1
+	local allies = GetTitansOfTeam( OwnSide( bot ), bot.GetOrigin(), BOT_TITAN_BUNCHED_DIST ).len() - 1
 	if ( allies < 1 || RandomInt( 100 ) >= BOT_TITAN_REPOSITION_CHANCE )
 		return
 
@@ -12009,19 +12857,22 @@ function UpdateTitanReposition( bot, brain, hasVisibleTarget )
 	brain.nextRepathTime = 0.0
 }
 
-// Titans of a team (player titans and auto-titans) within radius of origin (-1 = whole map).
 // Titans out on our team minus titans out on the other (players in titans and auto-titans, map-wide).
 function GetTeamTitanLead( bot )
 {
+	// Only two teams can be compared: everyone else's titans together always outnumber ours.
+	if ( file.sidesMode != BOT_SIDES_TEAMS )
+		return 0
 	local team = bot.GetTeam()
 	local origin = bot.GetOrigin()
 	return GetTitansOfTeam( team, origin, -1 ).len() - GetTitansOfTeam( GetOtherTeam( team ), origin, -1 ).len()
 }
 
+// Titans of a team or side (see EnemySide; player titans and auto-titans) within radius of origin (-1 = whole map).
 function GetTitansOfTeam( team, origin, radius )
 {
-	local titans = GetNPCArrayEx( "npc_titan", team, origin, radius.tointeger() )
-	foreach ( player in GetPlayerArrayOfTeam( team ) )
+	local titans = SideNPCs( "npc_titan", team, origin, radius.tointeger() )
+	foreach ( player in SidePlayers( team ) )
 	{
 		if ( IsAlive( player ) && player.IsTitan() && ( radius < 0 || Distance( origin, player.GetOrigin() ) < radius ) )
 			titans.append( player )
@@ -13238,6 +14089,8 @@ function GetPilotEngageDist( bot )
 function GetPilotPreferredDist( bot, brain )
 {
 	local weapon = bot.GetActiveWeapon()
+	if ( IsBotSniperWeapon( weapon ) )
+		return GetSnipeDist( bot, brain )
 	local near = IsValid( weapon ) ? GetWeaponRanges( weapon ).near : 600.0
 	return BotClamp( near * brain.rangeFactor, BOT_PILOT_RANGE_MIN, BOT_PILOT_RANGE_MAX )
 }
@@ -13315,7 +14168,7 @@ function IsBotSuicideSpectre( ent )
 
 function IsSuicideSpectreNear( bot, radius )
 {
-	foreach ( spectre in GetNPCArrayEx( "npc_spectre", GetOtherTeam( bot.GetTeam() ), bot.GetOrigin(), radius.tointeger() ) )
+	foreach ( spectre in SideNPCs( "npc_spectre", EnemySide( bot ), bot.GetOrigin(), radius.tointeger() ) )
 	{
 		if ( IsAlive( spectre ) && IsBotSuicideSpectre( spectre ) )
 			return true
@@ -13390,6 +14243,9 @@ function UpdateWeaponChoice( bot, brain, isTitan )
 	local active = bot.GetActiveWeapon()
 	brain.usingAntiTitan = IsValid( active ) && IsAntiTitanWeapon( active )
 	CheckWeaponSwitch( bot, brain, active )
+	// Empty hands (Gun Game takes the weapon and gives the next one): no waiting out the last switch.
+	if ( !IsValid( active ) )
+		brain.nextWeaponSwitchTime = min( brain.nextWeaponSwitchTime, Time() )
 
 	// Primary dry with a pilot (or grunt) close and in sight: the sidearm is quicker than a reload.
 	// Held a few seconds, then the usual choice below brings the primary back to be reloaded (and
@@ -13441,6 +14297,13 @@ function UpdateWeaponChoice( bot, brain, isTitan )
 	}
 	if ( weapon == null )
 		weapon = GetPilotSideArmWeapon( bot )
+	// Neither, as with Gun Game's launchers and its knife: whatever there is.
+	if ( weapon == null && !IsValid( active ) )
+	{
+		local mains = bot.GetMainWeapons()
+		if ( mains.len() > 0 )
+			weapon = mains[0]
+	}
 	if ( weapon == null || ( IsValid( active ) && active == weapon ) )
 		return
 
@@ -13508,7 +14371,7 @@ function WantsAntiTitanWeapon( bot, brain )
 		return true
 
 	local eye = bot.EyePosition()
-	foreach ( titan in GetTitansOfTeam( GetOtherTeam( bot.GetTeam() ), bot.GetOrigin(), BOT_PILOT_AT_ENGAGE_DIST ) )
+	foreach ( titan in GetTitansOfTeam( EnemySide( bot ), bot.GetOrigin(), BOT_PILOT_AT_ENGAGE_DIST ) )
 	{
 		if ( IsAlive( titan ) && CanSee( bot, eye, titan ) )
 		{
@@ -13616,6 +14479,9 @@ function UpdateAbilities( bot, brain, isTitan, hasVisibleTarget )
 	local now = Time()
 	local healthFrac = bot.GetHealth().tofloat() / max( bot.GetMaxHealth(), 1 )
 
+	if ( !isTitan )
+		ConfirmTactic( bot, brain, now )
+
 	if ( now > brain.nextTacticalTime )
 	{
 		local useTactical = false
@@ -13642,10 +14508,14 @@ function UpdateAbilities( bot, brain, isTitan, hasVisibleTarget )
 			// Cloak/stim to break away as soon as a retreat starts, or when a fight is going badly.
 			// Out of combat, the odd use while hunting (active radar pings who's around).
 			// On the evac run: stim / cloak the moment anything threatens the way to the ship.
-			useTactical = ( brain.fleeing && now - brain.fleeStartTime < 1.0 )
-				|| ( hasVisibleTarget && healthFrac < BOT_TACTICAL_LOW_HEALTH )
+			// (Cloak is kept for the retreat: shooting on breaks it. Nor is it spent on dodging a grenade.)
+			local isCloak = GetBotTacticalClass( bot ) == BOT_CLOAK_CLASS
+			useTactical = ( brain.fleeing && !( isCloak && brain.fleeDirect ) && now - brain.fleeStartTime < 1.0 )
+				|| ( !isCloak && hasVisibleTarget && healthFrac < BOT_TACTICAL_LOW_HEALTH )
 				|| ( !hasVisibleTarget && brain.prey != null && RandomInt( 150 ) == 0 )
 				|| ( brain.evac != null && ( hasVisibleTarget || now < brain.underFireUntil || brain.titanEnemies.len() > 0 ) )
+			if ( !useTactical && isCloak && healthFrac > 0.9 )
+				useTactical = WantsCloakAmbush( bot, brain, hasVisibleTarget, now )
 		}
 
 		if ( useTactical )
@@ -13892,9 +14762,117 @@ function WantsHologram( bot, brain, hasVisibleTarget, healthFrac )
 	if ( hasVisibleTarget && brain.hologramRollTarget != brain.target && !IsTitanEntity( brain.target ) )
 	{
 		brain.hologramRollTarget = brain.target
-		return RandomInt( 100 ) < BOT_HOLOGRAM_ENGAGE_CHANCE
+		local open = BOT_HOLOGRAM_ENGAGE_CHANCE / 100.0
+		return RollHologram( bot, brain, "holo2_" + TacticRange( Distance( bot.GetOrigin(), brain.target.GetOrigin() ) ), open )
+	}
+	// Breaking off from a fight: a decoy to chase, or keep it (once per retreat).
+	if ( brain.fleeing && !brain.fleeDirect && brain.holoFleeRoll != brain.fleeStartTime && now - brain.fleeStartTime < 1.5 )
+	{
+		brain.holoFleeRoll = brain.fleeStartTime
+		return RollHologram( bot, brain, "holo2_run", 0.75 )
 	}
 	return false
+}
+
+// Use the Hologram for this, or save it? chance: the odds before what has worked comes in.
+function RollHologram( bot, brain, topic, chance )
+{
+	local enemy = brain.target
+	local option = PickTactic( bot, brain, topic, [ "use", "save" ], [ chance, 1.0 - chance ], enemy )
+	if ( option == "save" )
+	{
+		FollowTactic( bot, topic, option, enemy, BOT_TACTIC_FOLLOW )
+		return false
+	}
+	brain.tacticPending = { at = Time() + BOT_ABILITY_CONFIRM, kind = "hologram", topic = topic, option = option, enemy = enemy }
+	return true
+}
+
+// Cloak to sneak up on a pilot who hasn't noticed us (in sight and looking elsewhere, or a lead we're
+// following), or keep it to get away with? Asked now and then; by what has worked.
+function WantsCloakAmbush( bot, brain, hasVisibleTarget, now )
+{
+	if ( now < brain.nextCloakThink || brain.fleeing || brain.evac != null || now < brain.underFireUntil
+		|| IsCloaked( bot ) || IsBotSniperWeapon( bot.GetActiveWeapon() ) )
+		return false
+	local enemy = null
+	local pos = null
+	if ( hasVisibleTarget )
+	{
+		enemy = brain.target
+		if ( !enemy.IsPlayer() || enemy.IsTitan() || IsLookingAt( enemy, bot ) )
+			return false
+		pos = enemy.GetOrigin()
+	}
+	else
+	{
+		enemy = brain.prey
+		if ( enemy == null || !IsValid( enemy ) || !enemy.IsPlayer() || enemy.IsTitan() )
+			return false
+		local lead = GetIntel( IntelKey( bot ), enemy )
+		if ( lead == null )
+			return false
+		pos = lead.pos
+	}
+	local dist = Distance( bot.GetOrigin(), pos )
+	if ( dist < BOT_CLOAK_AMBUSH_MIN || dist > BOT_CLOAK_AMBUSH_MAX )
+		return false
+
+	brain.nextCloakThink = now + BOT_CLOAK_THINK
+	local option = PickTactic( bot, brain, "cloak", [ "ambush", "save" ], [ 0.4, 0.6 ], enemy )
+	if ( option == "save" )
+	{
+		FollowTactic( bot, "cloak", option, enemy, BOT_CLOAK_THINK )
+		return false
+	}
+	brain.tacticPending = { at = now + BOT_ABILITY_CONFIRM, kind = "cloak", topic = "cloak", option = option, enemy = enemy }
+	return true
+}
+
+// Pressing an ability that is still recharging does nothing: the choice only counts once it's seen working.
+function ConfirmTactic( bot, brain, now )
+{
+	local pending = brain.tacticPending
+	if ( pending == null || now < pending.at )
+		return
+	brain.tacticPending = null
+	local enemy = pending.enemy != null && IsValid( pending.enemy ) ? pending.enemy : null
+	if ( pending.kind == "cloak" )
+	{
+		if ( !IsCloaked( bot ) )
+			return
+		brain.stalkUntil = now + BOT_CLOAK_STALK_TIME
+		FollowTactic( bot, pending.topic, pending.option, enemy, BOT_CLOAK_THINK )
+		return
+	}
+	if ( !( "hologram" in bot.s ) || !IsValid( bot.s.hologram ) )
+		return
+	// (The bot fights on: walking off to another angle right after, in full view, got it killed.)
+	FollowTactic( bot, pending.topic, pending.option, enemy, BOT_TACTIC_FOLLOW )
+}
+
+// Sneaking up cloaked on the pilot in sight, who hasn't noticed: true while it's worth holding fire for.
+// Over for good once they turn to us, hit us, or we're close enough to open up.
+function IsCloakStalking( bot, brain, hasVisibleTarget )
+{
+	local now = Time()
+	if ( now >= brain.stalkUntil )
+		return false
+	if ( !IsCloaked( bot ) || now < brain.underFireUntil || brain.fleeing || brain.evac != null )
+	{
+		brain.stalkUntil = 0.0
+		return false
+	}
+	if ( !hasVisibleTarget )
+		return false
+	local enemy = brain.target
+	if ( !enemy.IsPlayer() || enemy.IsTitan() || IsLookingAt( enemy, bot )
+		|| Distance( bot.GetOrigin(), enemy.GetOrigin() ) < BOT_CLOAK_STALK_DIST )
+	{
+		brain.stalkUntil = 0.0
+		return false
+	}
+	return true
 }
 
 // Throw range and arc for this ordnance (see file.ordnanceProfiles); frag-like defaults otherwise.
@@ -13915,7 +14893,7 @@ function IsAntiTitanLockedNow( bot )
 
 // Where a pilot bot should throw its grenade right now, or null.
 // - Target in sight (within this ordnance's range): titans always, pilots often (always when
-//   we're losing), grunts and spectres always when bunched up and often on their own (arc grenades
+//   we're losing), grunts and spectres always when bunched up and often on their own (NPC pilots always, arc grenades
 //   even more often against spectres). A proximity mine goes in a soldier's path, short of it.
 // - Pilot target that just ducked behind cover: at where it was last seen, it's still there.
 function GetPilotGrenadeSpot( bot, brain, hasVisibleTarget, healthFrac, profile, ordnance )
@@ -13926,6 +14904,9 @@ function GetPilotGrenadeSpot( bot, brain, hasVisibleTarget, healthFrac, profile,
 
 	local origin = bot.GetOrigin()
 	local ordnanceClass = ordnance.GetWeaponClassName()
+	// (A grenade thrown at a drone or a gunship just falls back down.)
+	if ( IsFOAirTarget( target ) )
+		return null
 	if ( hasVisibleTarget )
 	{
 		local targetPos = target.GetOrigin()
@@ -13953,7 +14934,7 @@ function GetPilotGrenadeSpot( bot, brain, hasVisibleTarget, healthFrac, profile,
 			local chance = BOT_ORDNANCE_NPC_CHANCE
 			if ( target.GetClassname() == "npc_spectre" && ordnanceClass == "mp_weapon_grenade_emp" )
 				chance += BOT_ORDNANCE_SPECTRE_EMP_BONUS
-			use = RandomInt( 100 ) < chance
+			use = RandomInt( 100 ) < chance || GetNPCDanger( target ) >= BOT_NPC_DANGER_TURRET
 				|| GetEnemyNPCs( target.GetTeam(), targetPos, BOT_NPC_GROUP_RADIUS ).len() >= BOT_NPC_GRENADE_GROUP
 		}
 		if ( !use )
@@ -14097,9 +15078,9 @@ function UpdateTitanVortex( bot, brain, hasVisibleTarget )
 	local incoming = false
 	if ( !underFire )
 	{
-		local enemyTeam = GetOtherTeam( bot.GetTeam() )
-		incoming = GetProjectileArrayEx( "rpg_missile", enemyTeam, bot.GetOrigin(), BOT_VORTEX_PROJECTILE_RADIUS ).len() > 0
-			|| GetProjectileArrayEx( "npc_grenade_frag", enemyTeam, bot.GetOrigin(), BOT_VORTEX_PROJECTILE_RADIUS ).len() > 0
+		local enemyTeam = EnemySide( bot )
+		incoming = SideProjectiles( "rpg_missile", enemyTeam, bot.GetOrigin(), BOT_VORTEX_PROJECTILE_RADIUS ).len() > 0
+			|| SideProjectiles( "npc_grenade_frag", enemyTeam, bot.GetOrigin(), BOT_VORTEX_PROJECTILE_RADIUS ).len() > 0
 	}
 	if ( !underFire && !incoming )
 		return 0
@@ -14338,7 +15319,7 @@ function SatchelHasVictim( bot, brain )
 {
 	local origin = bot.GetOrigin()
 	local eye = bot.EyePosition()
-	local enemyTeam = GetOtherTeam( bot.GetTeam() )
+	local enemyTeam = EnemySide( bot )
 	local justLost = brain.target != null && IsValid( brain.target ) && Time() - brain.targetLastSeenTime < BOT_ORDNANCE_COVER_MAX
 
 	foreach ( satchel in bot.s.activeSatchels )
@@ -14348,8 +15329,8 @@ function SatchelHasVictim( bot, brain )
 			continue
 
 		local enemies = GetEnemyNPCs( enemyTeam, pos, BOT_SATCHEL_SCAN_RADIUS )
-		enemies.extend( GetNPCArrayEx( "npc_titan", enemyTeam, pos, BOT_SATCHEL_SCAN_RADIUS ) )
-		enemies.extend( GetPlayerArrayOfTeam( enemyTeam ) )
+		enemies.extend( SideNPCs( "npc_titan", enemyTeam, pos, BOT_SATCHEL_SCAN_RADIUS ) )
+		enemies.extend( SidePlayers( enemyTeam ) )
 		foreach ( enemy in enemies )
 		{
 			if ( !IsAlive( enemy ) )
@@ -14543,7 +15524,7 @@ function IsRiderNear( bot, brain )
 	local now = Time()
 	local soul = bot.GetTitanSoul()
 	local rider = IsValid( soul ) ? soul.GetRiderEnt() : null
-	if ( IsValid( rider ) && rider.GetTeam() != bot.GetTeam() )
+	if ( IsValid( rider ) && BotIsEnemy( bot, rider ) )
 		brain.riderSeenTime = now
 	return now - brain.riderSeenTime < BOT_TITAN_RIDER_DASH_BLOCK
 }
@@ -14556,7 +15537,7 @@ function FindRodeoThreat( bot, brain )
 	local eye = bot.EyePosition()
 	local best = null
 	local bestDist = 0.0
-	foreach ( enemy in GetPlayerArrayOfTeam( GetOtherTeam( bot.GetTeam() ) ) )
+	foreach ( enemy in SidePlayers( EnemySide( bot ) ) )
 	{
 		if ( !IsAlive( enemy ) || enemy.IsTitan() || IsValid( enemy.GetTitanSoulBeingRodeoed() ) )
 			continue
@@ -14657,7 +15638,7 @@ function UpdateMelee( bot, brain, isTitan, hasVisibleTarget )
 
 	// Checked live (not from the half-second titan scan) since a swing is about to go out: a titan
 	// that just walked up must not catch the kick.
-	if ( !isTitan && GetTitansOfTeam( GetOtherTeam( bot.GetTeam() ), bot.GetOrigin(), BOT_MELEE_TITAN_CLEARANCE ).len() > 0 )
+	if ( !isTitan && GetTitansOfTeam( EnemySide( bot ), bot.GetOrigin(), BOT_MELEE_TITAN_CLEARANCE ).len() > 0 )
 		return
 
 	brain.nextMeleeTime = Time() + ( swat ? BOT_SWAT_COOLDOWN : BOT_MELEE_COOLDOWN )

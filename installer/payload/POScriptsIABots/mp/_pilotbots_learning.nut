@@ -11,7 +11,9 @@
 //                     c <x>_<y>_<z> <humanSeen> <botDeaths> <botKills> <humanDeaths> <humanKills> [<x> <y> <z>]
 //                     (the last three: a spot in the cell where a human stood on the ground, for going there)
 //   player_<name>.txt how a human plays: s <state> <samples>, e <range> <fights>, w <damageSourceId> <kills>,
-//                     r <wins> <losses> <draws>
+//                     r <wins> <losses> <draws>, t_<topic>_<option> <good> <bad> (bot tactics against them)
+//   tactics_<mode>.txt what works for the bots in a game mode, on any map: <topic>_<option> <good> <bad>
+//                     (see mp/_pilotbots_tactics.nut, which fills and reads it)
 // Every count fades by LEARN_DECAY per match, so the data follows the player's current style and map updates.
 // A file with another version number is ignored (started over), never read wrong.
 //
@@ -45,7 +47,8 @@ const LEARN_C_SLOTS			= 5
 
 // What the strategist will read: { map = data, players = { name -> data } }, each data a table of
 // key -> array of floats (see LearnParse). Root table, so other scripts reach it without Globalize.
-::PilotBotsLearning <- { map = null, players = {}, live = {}, liveHeat = {}, active = false }
+::PilotBotsLearning <- { map = null, players = {}, live = {}, liveHeat = {}, active = false,
+	tactics = null, tacticsLive = null }
 
 function main()
 {
@@ -56,6 +59,7 @@ function main()
 	file.finished <- false		// result recorded
 	file.sawBots <- false		// at least one managed bot played: a match without bots isn't saved
 	file.dirty <- false
+	file.botKillers <- {}		// what killed the bots this match: kind -> count (see Learn_KillerKind)
 	file.heatQueue <- []		// { time, name, cell, pos }: samples waiting for LEARN_HEAT_DELAY (see liveHeat)
 
 	if ( !( "PilotBotsDataLoad" in getroottable() ) || !( "PilotBotsDataSave" in getroottable() ) )
@@ -67,7 +71,12 @@ function main()
 		return
 
 	::PilotBotsLearning.map = LearnLoad( file.mapFile, "map" )
+	file.tacticsFile <- "tactics_" + LearnSanitize( GameRules.GetGameMode() )
+	::PilotBotsLearning.tactics = LearnLoad( file.tacticsFile, "tactics" )
+	::PilotBotsLearning.tacticsLive = { kind = "live", values = {} }
 	Globalize( LearnPlayerName )	// human -> data name, for the strategist
+	Globalize( LearnTactic )		// for mp/_pilotbots_tactics.nut...
+	Globalize( LearnCellKey )		// ...and this too
 	::PilotBotsLearning.active = true
 
 	AddCallback_OnPlayerKilled( Learn_OnPlayerKilled )
@@ -228,6 +237,7 @@ function LearnSave( reason )
 	if ( !file.started || !file.sawBots || !file.dirty )
 		return
 	file.dirty = false
+	Learn_LogBotKillers()
 	local saved = []
 	local failed = []
 	try
@@ -236,6 +246,10 @@ function LearnSave( reason )
 			saved.append( file.mapFile )
 		else
 			failed.append( file.mapFile )
+		if ( PilotBotsDataSave( file.tacticsFile, LearnFormat( ::PilotBotsLearning.tactics ) ) )
+			saved.append( file.tacticsFile )
+		else
+			failed.append( file.tacticsFile )
 		local done = {}
 		foreach ( player, name in file.playerFiles )
 		{
@@ -318,6 +332,24 @@ function LearnAddPlayer( player, key, index, slots, amount = 1.0 )
 	LearnAdd( ::PilotBotsLearning.live[ file.playerFiles[ player ] ], key, index, slots, amount )
 }
 
+// How a choice of a bot's turned out: adds to the mode's saved record and to this match's, and, when it was
+// against a human, to what works against that one (t_<topic>_<option> in the player's file).
+function LearnTactic( key, good, bad, human = null )
+{
+	if ( !file.started || file.finished )
+		return
+	foreach ( data in [ ::PilotBotsLearning.tactics, ::PilotBotsLearning.tacticsLive ] )
+	{
+		LearnAdd( data, key, 0, 2, good )
+		LearnAdd( data, key, 1, 2, bad )
+	}
+	if ( LearnIsHuman( human ) )
+	{
+		LearnAddPlayer( human, "t_" + key, 0, 2, good )
+		LearnAddPlayer( human, "t_" + key, 1, 2, bad )
+	}
+}
+
 function LearnCellKey( pos )
 {
 	return "c " + floor( pos.x / LEARN_CELL ).tointeger() + "_" + floor( pos.y / LEARN_CELL ).tointeger()
@@ -347,6 +379,9 @@ function Learn_StateThread()
 			Learn_OnMatchStarted()
 		if ( file.started && !file.finished && state >= eGameState.WinnerDetermined )
 			Learn_OnMatchFinished()
+		// Round based (Live Fire): that was one round, the next one counts too.
+		else if ( file.finished && state == eGameState.Playing )
+			file.finished = false
 		if ( file.started && Time() > nextSave )
 		{
 			if ( nextSave > 0.0 )
@@ -360,7 +395,9 @@ function Learn_StateThread()
 function Learn_OnMatchStarted()
 {
 	file.started = true
+	file.botKillers = {}
 	LearnAdd( ::PilotBotsLearning.map, "matches", 0, 1 )
+	LearnAdd( ::PilotBotsLearning.tactics, "matches", 0, 1 )
 	foreach ( name, data in ::PilotBotsLearning.players )
 		LearnAdd( data, "matches", 0, 1 )
 	LearnLog( "match started on " + file.mapName + " (" + GameRules.GetGameMode() + ")" )
@@ -372,9 +409,11 @@ function Learn_OnMatchFinished()
 	local winner = TEAM_UNASSIGNED
 	try { winner = GetWinningTeam() }
 	catch ( e ) {}
+	// (No team result to note with everyone for themselves, nor for a single round.)
+	local teamResult = !PilotBots_IsFFA() && !IsRoundBased()
 	foreach ( player in GetPlayerArray() )
 	{
-		if ( !LearnIsHuman( player ) )
+		if ( !teamResult || !LearnIsHuman( player ) )
 			continue
 		// r <wins> <losses> <draws> (the humans' team against the bots')
 		local slot = winner == TEAM_UNASSIGNED ? 2 : ( player.GetTeam() == winner ? 0 : 1 )
@@ -482,6 +521,41 @@ function Learn_OnPlayerKilled( victim, damageInfo )
 	catch ( e ) { LearnLog( "kill record failed: " + e ) }
 }
 
+// What killed a bot, for the log.
+function Learn_KillerKind( attacker, victim )
+{
+	if ( !IsValid( attacker ) || attacker == victim )
+		return "world or self"
+	if ( attacker.IsPlayer() )
+		return ( attacker.IsBot() ? "bot" : "human" ) + ( attacker.IsTitan() ? " titan" : " pilot" )
+	local className = attacker.GetClassname()
+	switch ( className )
+	{
+		case "npc_soldier":
+			if ( ( ( "isPilot" in attacker.s ) && attacker.s.isPilot ) || ( ( "isGhostPilot" in attacker.s ) && attacker.s.isGhostPilot ) )
+				return "NPC pilot"
+			return ( ( "isCaptain" in attacker.s ) && attacker.s.isCaptain ) ? "grunt captain" : "grunt"
+		case "npc_spectre":
+			return "spectre"
+		case "npc_turret_sentry":
+			// (Frontier Overhaul's drones and gunships shoot with a hidden turret.)
+			if ( "isCombatDroneGun" in attacker.s )
+				return "combat drone"
+			return ( "isGunshipTurret" in attacker.s ) ? "gunship" : "turret"
+	}
+	return className
+}
+
+// One line with every save: "bot deaths this match: 12 by grunt, 9 by bot pilot, ...".
+function Learn_LogBotKillers()
+{
+	local line = ""
+	foreach ( kind, count in file.botKillers )
+		line += ( line == "" ? "" : ", " ) + count + " by " + kind
+	if ( line != "" )
+		LearnLog( "bot deaths this match: " + line )
+}
+
 function Learn_RecordKill( victim, damageInfo )
 {
 	local attacker = damageInfo.GetAttacker()
@@ -502,11 +576,13 @@ function Learn_RecordKill( victim, damageInfo )
 	{
 		file.sawBots = true
 		LearnAdd( map, LearnCellKey( victim.GetOrigin() ), LEARN_C_BOT_DEATHS, LEARN_C_SLOTS )
+		local kind = Learn_KillerKind( attacker, victim )
+		file.botKillers[ kind ] <- ( kind in file.botKillers ) ? file.botKillers[ kind ] + 1 : 1
 	}
 	else if ( LearnIsHuman( victim ) )
 		LearnAdd( map, LearnCellKey( victim.GetOrigin() ), LEARN_C_HUMAN_DEATHS, LEARN_C_SLOTS )
 
-	if ( attackerPlayer == null || attackerPlayer.GetTeam() == victim.GetTeam() )
+	if ( attackerPlayer == null || !PilotBots_AreEnemies( attackerPlayer, victim ) )
 		return
 	local dist = Distance( attackerPlayer.GetOrigin(), victim.GetOrigin() )
 
