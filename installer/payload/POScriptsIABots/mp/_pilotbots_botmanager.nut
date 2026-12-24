@@ -826,19 +826,49 @@ function BotRandomizeLoadouts( player )
 function BotRollLoadout( table, isTitan )
 {
 	table.primaryWeapon = PickRandomItemRef( isTitan ? itemType.TITAN_PRIMARY : itemType.PILOT_PRIMARY )
-	table.primaryWeaponMods = []
+	table.primaryWeaponMods = BotRandomWeaponMods( table.primaryWeapon )
 	if ( !isTitan )
 	{
 		table.secondaryWeapon = PickRandomItemRef( itemType.PILOT_SECONDARY )
+		local secondaryMods = BotRandomWeaponMods( table.secondaryWeapon )
+		if ( "secondaryWeaponMods" in table )
+			table.secondaryWeaponMods = secondaryMods
+		else
+			table.secondaryWeaponMods <- secondaryMods
 		table.sidearmWeapon = PickRandomItemRef( itemType.PILOT_SIDEARM )
+		local sidearmMods = BotRandomWeaponMods( table.sidearmWeapon )
+		if ( "sidearmWeaponMods" in table )
+			table.sidearmWeaponMods = sidearmMods
+		else
+			table.sidearmWeaponMods <- sidearmMods
 	}
 	table.offhandWeapons[0].weapon = PickRandomItemRef( isTitan ? itemType.TITAN_ORDNANCE : itemType.PILOT_ORDNANCE )
-	table.offhandWeapons[0].mods = []
+	table.offhandWeapons[0].mods = BotRandomWeaponMods( table.offhandWeapons[0].weapon )
 	table.offhandWeapons[1].weapon = PickRandomItemRef( isTitan ? itemType.TITAN_SPECIAL : itemType.PILOT_SPECIAL )
-	table.offhandWeapons[1].mods = []
+	table.offhandWeapons[1].mods = BotRandomWeaponMods( table.offhandWeapons[1].weapon )
 	local setFile = BotPickSetFile( isTitan )
 	if ( setFile != null )
 		table.playerSetFile = setFile
+}
+
+// One random attachment (sight) and one random weapon mod for the weapon, where it has any.
+// GetAllItemAttachments/GetAllItemMods only list items the menus show, so hidden burn-card mods
+// (like the captain's amped weapons) are not picked here.
+function BotRandomWeaponMods( weapon )
+{
+	local mods = []
+	if ( weapon == null )
+		return mods
+
+	local attachments = GetAllItemAttachments( weapon )
+	if ( attachments.len() > 0 )
+		mods.append( PickRandom( attachments ).ref )
+
+	local weaponMods = GetAllItemMods( weapon )
+	if ( weaponMods.len() > 0 )
+		mods.append( PickRandom( weaponMods ).ref )
+
+	return mods
 }
 
 // A set file this map accepts, or null (the stock one is kept then). The item list has set files
