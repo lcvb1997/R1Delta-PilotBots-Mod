@@ -3,7 +3,7 @@ rem Builds everything for a release:
 rem   native\  -> build\pilotbots.dll, build\PilotBotsSetupHelper.exe  (x64, static CRT, own MinHook copy,
 rem              version resources from native\src\version.h)
 rem   copies them into installer\payload and installer\ferramentas
-rem   installer\PilotBots.iss -> release\PilotBots_R1Delta_Setup_<version>.exe (+ release\pilotbots.dll)
+rem   installer\PilotBots.iss -> release\PilotBots_R1Delta_Setup_<version>.exe and ..._TitanPaint.exe (+ release\pilotbots.dll)
 rem Needs Visual Studio (C++ desktop workload) and Inno Setup 6.
 setlocal
 cd /d "%~dp0"
@@ -33,6 +33,8 @@ set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" (echo Inno Setup 6 not found & exit /b 1)
 "%ISCC%" /Q installer\PilotBots.iss || exit /b 1
+rem the same installer with the Titan paint addon (installer\payload\POTitanPaint, made by test\titan-paint)
+if exist installer\payload\POTitanPaint\addoninfo.txt ("%ISCC%" /Q /DTitanPaint installer\PilotBots.iss || exit /b 1) else echo NO TITAN PAINT INSTALLER: installer\payload\POTitanPaint not found
 copy /y build\pilotbots.dll release\ >nul
 
 echo.

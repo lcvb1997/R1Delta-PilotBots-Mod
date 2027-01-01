@@ -10,13 +10,25 @@
 
 #define AppName "Pilot Bots para R1Delta"
 ; Mesma versao de native/src/version.h.
-#define AppVer "3.1.0"
+#define AppVer "3.1.3"
 ; Versao do R1Delta para a qual os scripts da mod e as compatibilidades foram feitos (os scripts sao arquivos
 ; do R1Delta com as mudancas dos bots; ver tambem installer\compat\build_compat.py --client-version).
 #define R1DeltaVer "5.1.3"
+; Dois instaladores saem deste arquivo: o normal, e com /DTitanPaint o que tambem instala o addon de pintura dos
+; Titans (installer\payload\POTitanPaint). Sao o mesmo programa (mesmo AppId): um instala por cima do outro, e o
+; normal nao mexe num addon de pintura que ja esteja la.
+#ifdef TitanPaint
+  #define OutSuffix "_TitanPaint"
+#else
+  #define OutSuffix ""
+#endif
+; So para testar sem tocar na instalacao de verdade: /DAppGuid=...
+#ifndef AppGuid
+  #define AppGuid "6B0C0E55-4F55-4C57-9D55-7B1C5B07B075"
+#endif
 
 [Setup]
-AppId={{6B0C0E55-4F55-4C57-9D55-7B1C5B07B075}
+AppId={{{#AppGuid}}
 AppName={#AppName}
 AppVersion={#AppVer}
 AppPublisher=lcvb1997
@@ -32,7 +44,7 @@ DisableProgramGroupPage=yes
 DisableReadyPage=no
 PrivilegesRequired=lowest
 OutputDir=..\release
-OutputBaseFilename=PilotBots_R1Delta_Setup_{#AppVer}
+OutputBaseFilename=PilotBots_R1Delta_Setup_{#AppVer}{#OutSuffix}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -124,6 +136,15 @@ zh.AllStarMismatch=找到的 R1.5Delta AllStar 不是此版本 Pilot Bots 所对
 zh.BothMismatch=找到的 Frontier Overhaul 和 R1.5Delta AllStar 不是此版本 Pilot Bots 所对应的版本。未安装两者之间的兼容补丁:请只启用其中一个。
 zh.NoGamePath=未找到 R1Delta 的游戏文件夹,因此未检查附加组件(Frontier Overhaul / AllStar)。
 
+ptbr.DonePaint=Addon de pintura dos Titans instalado. As cores sao escolhidas no lobby, na edicao de cada loadout de Titan.
+ptbr.NoPaint=A pasta do jogo do R1Delta nao foi encontrada, entao o addon de pintura dos Titans nao foi instalado.
+en.DonePaint=Titan paint addon installed. Pick the colors in the lobby, when editing each Titan loadout.
+en.NoPaint=R1Delta's game folder was not found, so the Titan paint addon was not installed.
+ru.DonePaint=Аддон окраски титанов установлен. Цвета выбираются в лобби при редактировании каждого набора титана.
+ru.NoPaint=Папка игры R1Delta не найдена, поэтому аддон окраски титанов не установлен.
+zh.DonePaint=已安装泰坦涂装附加组件。可在大厅编辑每个泰坦配置时选择颜色。
+zh.NoPaint=未找到 R1Delta 的游戏文件夹,因此未安装泰坦涂装附加组件。
+
 [Files]
 Source: "payload\POMotorNativoBots\*"; DestDir: "{app}\payload\bin_delta"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "payload\POScriptsIABots\*"; DestDir: "{app}\payload\scripts\vscripts"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -133,8 +154,15 @@ Source: "payload\POCompat\*"; DestDir: "{app}\compat"; Flags: recursesubdirs cre
 Source: "payload\POCompat\compat.txt"; DestDir: "{app}\payload\bin_delta\pilotbots_compat"; Flags: ignoreversion
 Source: "payload\POCompat\*.sha1"; DestDir: "{app}\payload\bin_delta\pilotbots_compat"; Flags: ignoreversion
 Source: "ferramentas\PilotBotsSetupHelper.exe"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef TitanPaint
+; direto na pasta de addons do jogo; o proprio Inno Setup tira estes arquivos ao desinstalar
+Source: "payload\POTitanPaint\*"; DestDir: "{code:PaintDir}"; Check: HaveGame; Flags: recursesubdirs createallsubdirs ignoreversion
+#endif
 
 [InstallDelete]
+#ifdef TitanPaint
+Type: filesandordirs; Name: "{code:PaintDir}"; Check: HaveGame
+#endif
 ; o mesmo utilitario com o nome antigo (ate a 2.1.6)
 Type: files; Name: "{app}\pbinject.exe"
 ; payload de uma versao anterior: arquivos que sairam da mod nao podem ser copiados de novo
@@ -151,6 +179,7 @@ Type: files; Name: "{app}\files.txt"
 Type: files; Name: "{app}\manifest5.txt"
 Type: files; Name: "{app}\files5.txt"
 Type: files; Name: "{app}\addons5.txt"
+Type: files; Name: "{app}\paint5.txt"
 
 [Code]
 const
@@ -159,6 +188,7 @@ const
   OldTier0 = 'bin_delta\tier0.dll';
   CompatAS = 'PilotBots.Compat_AllStar';
   CompatBoth = 'PilotBots.Compat_FO_AllStar';
+  PaintAddon = 'PilotBots.TitanPaint';
 
 var
   PickPage: TWizardPage;
@@ -531,11 +561,33 @@ end;
 
 function GameAddonsRoot(var Root: String): Boolean;
 begin
-  Result := RegQueryStringValue(HKEY_CURRENT_USER, 'Software\R1Delta', 'InstallPath', Root) and
+  { teste: /GAMEDIR="pasta" no lugar da pasta do jogo registrada pelo R1Delta }
+  Root := ExpandConstant('{param:GAMEDIR|}');
+  Result := ((Root <> '') or RegQueryStringValue(HKEY_CURRENT_USER, 'Software\R1Delta', 'InstallPath', Root)) and
             DirExists(AddBackslash(Root) + 'r1');
   if Result then
     Root := AddBackslash(Root) + 'r1\';
 end;
+
+#ifdef TitanPaint
+function HaveGame: Boolean;
+var
+  Root: String;
+begin
+  Result := GameAddonsRoot(Root);
+end;
+
+{ So e usada com HaveGame; sem a pasta do jogo devolve uma pasta que nao existe, nunca vazio. }
+function PaintDir(Param: String): String;
+var
+  Root: String;
+begin
+  if GameAddonsRoot(Root) then
+    Result := Root + 'addons\' + PaintAddon
+  else
+    Result := ExpandConstant('{app}\no_game_folder');
+end;
+#endif
 
 { Pasta (nome) do addon com esse titulo no addoninfo.txt; vazio se nao houver. }
 function FindAddon(const Addons, Title: String): String;
@@ -662,6 +714,53 @@ begin
   end;
   List.SaveToFile(ListFile);
 end;
+
+{ Tira a linha do addon de pintura; com Add, poe ela de novo, ligada, logo abaixo das de compatibilidade (acima dos
+  outros addons, para o botao de pintura do menu valer). }
+procedure UpdatePaintLine(const ListFile: String; Add: Boolean);
+var
+  List: TStringList;
+  I, At: Integer;
+begin
+  { Sem addonlist.txt o R1Delta liga todos os addons. }
+  if not FileExists(ListFile) then Exit;
+  List := TStringList.Create;
+  try
+    List.LoadFromFile(ListFile);
+    for I := List.Count - 1 downto 0 do
+      if CompareText(FirstQuoted(List[I]), PaintAddon) = 0 then
+        List.Delete(I);
+    if Add then
+    begin
+      At := -1;
+      for I := 0 to List.Count - 1 do
+        if ((At < 0) and (Trim(List[I]) = '{')) or (CompareText(FirstQuoted(List[I]), CompatAS) = 0) or
+           (CompareText(FirstQuoted(List[I]), CompatBoth) = 0) then
+          At := I + 1;
+      if At < 0 then Exit;
+      List.Insert(At, #9 + '"' + PaintAddon + '"' + #9#9 + '"1"');
+    end;
+    List.SaveToFile(ListFile);
+  finally
+    List.Free;
+  end;
+end;
+
+#ifdef TitanPaint
+procedure InstallPaint;
+var
+  Root: String;
+begin
+  if not GameAddonsRoot(Root) then
+  begin
+    AddSummary(CustomMessage('NoPaint'));
+    Exit;
+  end;
+  UpdatePaintLine(Root + 'addonlist.txt', True);
+  SaveStringToFile(ExpandConstant('{app}\paint5.txt'), Root, False);
+  AddSummary(CustomMessage('DonePaint'));
+end;
+#endif
 
 function OnOff(B: Boolean): String;
 begin
@@ -817,6 +916,9 @@ begin
 
   if FirstClient <> '' then
     InstallAddons(FirstClient);
+#ifdef TitanPaint
+  InstallPaint;
+#endif
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -864,6 +966,15 @@ begin
     List.Free;
     Names.Free;
   end;
+end;
+
+{ Os arquivos o Inno Setup tira; aqui sai a linha do addonlist.txt, se foi este instalador que pos o addon. }
+procedure UninstallPaint;
+var
+  Root: AnsiString;
+begin
+  if LoadStringFromFile(ExpandConstant('{app}\paint5.txt'), Root) and (Root <> '') then
+    UpdatePaintLine(String(Root) + 'addonlist.txt', False);
 end;
 
 { Volta os originais de um cliente. Se o R1Delta foi atualizado depois da instalacao, o launcher ja trocou
@@ -943,4 +1054,5 @@ begin
   UninstallFrom(ExpandConstant('{app}\files.txt'), ExpandConstant('{app}\manifest.txt'),
                 ExpandConstant('{app}\backup\'), True);
   UninstallAddons;
+  UninstallPaint;
 end;

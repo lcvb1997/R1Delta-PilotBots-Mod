@@ -5961,7 +5961,7 @@ function SetPlayerSetFile( player, classSettings )
 		modelFieldName = "bodymodel_militia"
 
 	local correctModelName = GetPlayerSettingsFieldForClassName( classSettings, modelFieldName )
-	local as_pilot_skin = player.GetPersistentVar( "AS_PilotSkin" )
+	local as_pilot_skin = AS_PilotSkinArray[ player.GetPersistentVar( "AS_PilotSkin" ) ]
 	if ( correctModelName != null && correctModelName != "" )
 	{
 		player.SetModel( correctModelName )

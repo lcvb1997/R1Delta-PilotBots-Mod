@@ -360,8 +360,8 @@ function InitItems()
 	CreateWeaponData( itemType.PILOT_ORDNANCE,	DEV_ENABLED,	0, 		null, 	null, "mp_weapon_grenade_emp", 		"../ui/menu/items/weapon_arc_grenade_v2",		"../ui/menu/items/ability_icons/arc_grenade", 		"../ui/menu/items/weapon_arc_grenade_v2" )
 	CreateWeaponData( itemType.PILOT_ORDNANCE,	DEV_ENABLED,	0, 		null, 	null, "mp_weapon_satchel", 			"../ui/menu/items/weapon_satchel_v2",			"../ui/menu/items/ability_icons/satchel", 			"../ui/menu/items/weapon_satchel_v2" )
 	CreateWeaponData( itemType.PILOT_ORDNANCE,	DEV_ENABLED,	0, 		null, 	null, "mp_weapon_proximity_mine", 	"../ui/menu/items/weapon_arcmine_v2",			"../ui/menu/items/ability_icons/proximity_mine", 	"../ui/menu/items/weapon_arcmine_v2" )
-	CreateWeaponData( itemType.PILOT_ORDNANCE,	DEV_ENABLED,	0, 		null, 	null, "mp_weapon_throwing_knife", 			"../ui/menu/items/weapon_knife",				"../ui/menu/items/ability_icons/throwing_knife", 	"../ui/menu/items/weapon_knife" )
-	CreateWeaponData( itemType.PILOT_ORDNANCE,	DEV_ENABLED,	0, 		null, 	null, "mp_weapon_smoke_grenade", 	"../ui/menu/items/weapon_smoke_grenade",			"../ui/menu/items/ability_icons/smoke_grenade", 	"../ui/menu/items/weapon_smoke_grenade" )
+	CreateWeaponData( itemType.PILOT_ORDNANCE,	DEV_ENABLED,	0, 		null, 	null, "mp_weapon_throwing_knife", 	"../ui/menu/items/weapon_knife",				"../ui/menu/items/ability_icons/throwing_knife", 	"../ui/menu/items/weapon_knife" )
+	CreateWeaponData( itemType.PILOT_ORDNANCE,	DEV_ENABLED,	0, 		null, 	null, "mp_weapon_smoke_grenade", 	"../ui/menu/items/weapon_smoke_grenade",		"../ui/menu/items/ability_icons/smoke_grenade", 	"../ui/menu/items/weapon_smoke_grenade" )
 
 	////////////////////////
 	//PILOT ATTACHMENT DATA
@@ -909,6 +909,8 @@ function CreateR1DeltaItems()
 	/////////////////////
 	// FO ORDNANCE BURN CARDS
 	////////////////////
+	CreateModData( itemType.PILOT_ORDNANCE_MOD,		DEV_DISABLED,	0, 	null, 	null, "mp_weapon_throwing_knife",		"burn_mod_smoke_grenade",		"#BC_FRAG_GRENADE_M2",		"#BC_FRAG_GRENADE_M2_FLYOUT_DESC",		"#BC_FRAG_GRENADE_M2_FLYOUT_DESC",		0, 0, 0, 0, 0,	 	"../ui/temp",	"../ui/temp",	HideFromMenus )
+
 	CreateModData( itemType.PILOT_ORDNANCE_MOD,		DEV_DISABLED,	0, 	null, 	null, "mp_weapon_smoke_grenade",		"burn_mod_smoke_grenade",		"#BC_FRAG_GRENADE_M2",		"#BC_FRAG_GRENADE_M2_FLYOUT_DESC",		"#BC_FRAG_GRENADE_M2_FLYOUT_DESC",		0, 0, 0, 0, 0,	 	"../ui/temp",	"../ui/temp",	HideFromMenus )
 
 
@@ -929,10 +931,11 @@ function CreateR1DeltaItems()
 	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	"ch_triple_threat_pilot_kills",		 	1, 		"mp_titanweapon_triple_threat",		"hydraulic_launcher",		"#MOD_HYDRAULIC_LAUNCHER_NAME",			"#MOD_HYDRAULIC_LAUNCHER_DESC",			MOD_HYDRAULIC_LAUNCHER_LONGDESC,			0, 0, 15, -5, 0, 		"../ui/menu/items/mod_icons/hydraulic_launcher", 		"../ui/menu/items/mod_icons/hydraulic_launcher" )
 	
 	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	"ch_titan_shotgun_kills", 				1, 		"mp_titanweapon_shotgun",				"extended_ammo",		"#MOD_EXTENDED_MAG_NAME",			"#MOD_EXTENDED_MAG_DESC",			"#MOD_EXTENDED_MAG_LONGDESC",			0, 0, 0, 0, 3, 		"../ui/menu/items/mod_icons/extended_ammo", 		"../ui/menu/items/mod_icons/extended_ammo" )
+	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	"ch_titan_shotgun_titan_kills", 		1, 		"mp_titanweapon_shotgun",				"shredder_rounds",		"Shredder Rounds",			"Increased burst-fire rate",			MOD_SHREDDER_LONGDESC,			5, 0, -3, 12, 0, 		"../ui/menu/items/mod_icons/shredder_rounds",	 		"../ui/menu/items/mod_icons/shredder_rounds" )
 
-	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	"ch_titan_shotgun_titan_kills", 		1, 	"mp_titanweapon_shotgun",				"shredder_rounds",		"Shredder Rounds",			"Increased burst-fire rate",			MOD_SHREDDER_LONGDESC,			5, 0, -3, 12, 0, 		"../ui/menu/items/mod_icons/shredder_rounds",	 		"../ui/menu/items/mod_icons/shredder_rounds" )
-
-	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	null, 	1, 		"mp_titanweapon_minigun",				"extended_ammo",		"#MOD_EXTENDED_MAG_NAME",			"#MOD_EXTENDED_MAG_DESC",			"#MOD_EXTENDED_MAG_LONGDESC",			0, 0, 0, 0, 40, 		"../ui/menu/items/mod_icons/extended_ammo", 		"../ui/menu/items/mod_icons/extended_ammo" )
+	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	"ch_minigun_kills", 					1, 		"mp_titanweapon_minigun",				"ammo_belt",			"Enhanced Ammo Belt",			"#MOD_EXTENDED_MAG_DESC",			MINIGUN_AMMO_LONGDESC,			0, 0, 0, 0, 40, 	"../ui/menu/items/mod_icons/minigun_ammo", 		"../ui/menu/items/mod_icons/minigun_ammo" )
+	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	"ch_minigun_pilot_kills", 				1, 		"mp_titanweapon_minigun",				"improved_venting",		"Convective Airflow",			"Reduced overheat time",			IMPROVED_VENTING_LONGDESC,		0, 0, 0, 10, 0, 	"../ui/menu/items/mod_icons/improved_venting", 	"../ui/menu/items/mod_icons/improved_venting" )
+	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_ENABLED,	0, 	"ch_minigun_titan_kills", 				1, 		"mp_titanweapon_minigun",				"lighter_alloys",		"Light-Weight Alloys",			"Reduced movement penalty",			LIGHTER_ALLOYS_LONGDESC,		0, 0, 10, 0, 0, 	"../ui/menu/items/mod_icons/lighter_alloys", 	"../ui/menu/items/mod_icons/lighter_alloys" )
 
 	CreateModData( itemType.TITAN_PRIMARY_MOD,	 	DEV_DISABLED,	0, 	null, 	null, 	"mp_titanweapon_shotgun",	 "plasma_rifle",			"#MOD_PLASMA_RIFLE_NAME",			"#MOD_PLASMA_RIFLE_DESC",			"#MOD_PLASMA_RIFLE_LONGDESC",			0, -10, 0, 20, 9, 		"../ui/menu/items/mod_icons/plasma_rifle", 		"../ui/menu/items/mod_icons/plasma_rifle", HideFromMenus )
 

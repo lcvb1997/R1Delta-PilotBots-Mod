@@ -14,6 +14,9 @@
 //                     r <wins> <losses> <draws>, t_<topic>_<option> <good> <bad> (bot tactics against them)
 //   tactics_<mode>.txt what works for the bots in a game mode, on any map: <topic>_<option> <good> <bad>
 //                     (see mp/_pilotbots_tactics.nut, which fills and reads it)
+//   aim.txt           how far ahead of moving targets to aim, any map and mode: lead_<weapon>_<distance band>
+//                     <weighted seconds to add to the computed lead> <weight> <shots> (see UpdateLeadLearning
+//                     in mp/_pilotbots_ai.nut)
 // Every count fades by LEARN_DECAY per match, so the data follows the player's current style and map updates.
 // A file with another version number is ignored (started over), never read wrong.
 //
@@ -36,6 +39,8 @@ const LEARN_SPRINT_SPEED	= 300.0		// ...above this = sprinting
 const LEARN_RANGE_NEAR		= 500.0		// fight ranges: near / mid / far
 const LEARN_RANGE_MID		= 1500.0
 const LEARN_HEAT_DELAY		= 30.0		// see liveHeat above
+const LEARN_LEAD_BODY		= 24.0		// see LearnLeadShot
+const LEARN_LEAD_TURNED		= 0.1
 
 // Map cell slots
 const LEARN_C_HUMAN_SEEN	= 0
@@ -48,7 +53,7 @@ const LEARN_C_SLOTS			= 5
 // What the strategist will read: { map = data, players = { name -> data } }, each data a table of
 // key -> array of floats (see LearnParse). Root table, so other scripts reach it without Globalize.
 ::PilotBotsLearning <- { map = null, players = {}, live = {}, liveHeat = {}, active = false,
-	tactics = null, tacticsLive = null }
+	tactics = null, tacticsLive = null, aim = null }
 
 function main()
 {
@@ -60,6 +65,8 @@ function main()
 	file.sawBots <- false		// at least one managed bot played: a match without bots isn't saved
 	file.dirty <- false
 	file.botKillers <- {}		// what killed the bots this match: kind -> count (see Learn_KillerKind)
+	file.worldDeaths <- {}		// the "world or self" ones by damage source: name -> count (see Learn_LogWorldDeath)
+	file.sourceNames <- null	// damage source id -> name
 	file.heatQueue <- []		// { time, name, cell, pos }: samples waiting for LEARN_HEAT_DELAY (see liveHeat)
 
 	if ( !( "PilotBotsDataLoad" in getroottable() ) || !( "PilotBotsDataSave" in getroottable() ) )
@@ -74,6 +81,8 @@ function main()
 	file.tacticsFile <- "tactics_" + LearnSanitize( GameRules.GetGameMode() )
 	::PilotBotsLearning.tactics = LearnLoad( file.tacticsFile, "tactics" )
 	::PilotBotsLearning.tacticsLive = { kind = "live", values = {} }
+	::PilotBotsLearning.aim = LearnLoad( "aim", "aim" )
+	Globalize( LearnLeadShot )		// for mp/_pilotbots_ai.nut
 	Globalize( LearnPlayerName )	// human -> data name, for the strategist
 	Globalize( LearnTactic )		// for mp/_pilotbots_tactics.nut...
 	Globalize( LearnCellKey )		// ...and this too
@@ -250,6 +259,10 @@ function LearnSave( reason )
 			saved.append( file.tacticsFile )
 		else
 			failed.append( file.tacticsFile )
+		if ( PilotBotsDataSave( "aim", LearnFormat( ::PilotBotsLearning.aim ) ) )
+			saved.append( "aim" )
+		else
+			failed.append( "aim" )
 		local done = {}
 		foreach ( player, name in file.playerFiles )
 		{
@@ -350,6 +363,40 @@ function LearnTactic( key, good, bad, human = null )
 	}
 }
 
+// One shot at a moving target: need = seconds that should have been added to the computed lead, speed = the
+// target's across the view (the faster, the more it tells). A shot off by more than a body from what we make of
+// the lead so far mostly means the target turned: it only nudges it. (A plain average of those ended up
+// behind the targets that kept going, and missed more at long range than no learning.)
+function LearnLeadShot( key, need, speed )
+{
+	if ( !file.started || file.finished )
+		return
+	local data = ::PilotBotsLearning.aim
+	local weight = ( speed / 100.0 ) * ( speed / 100.0 )
+	local known = 0.0
+	if ( ( key in data.values ) && data.values[ key ].len() >= 2 && data.values[ key ][ 1 ] > 0.0 )
+		known = data.values[ key ][ 0 ] / data.values[ key ][ 1 ]
+	local body = LEARN_LEAD_BODY / speed
+	if ( fabs( need - known ) > body )
+	{
+		need = known + ( need > known ? body : -body )
+		weight *= LEARN_LEAD_TURNED
+	}
+	LearnAdd( data, key, 0, 3, need * weight )
+	LearnAdd( data, key, 1, 3, weight )
+	LearnAdd( data, key, 2, 3 )
+}
+
+// What the bots make of the lead by now, for the log.
+function Learn_LogLeads()
+{
+	foreach ( key, nums in ::PilotBotsLearning.aim.values )
+	{
+		if ( key.find( "lead_" ) == 0 && nums.len() >= 3 && nums[ 1 ] > 0.0 )
+			LearnLog( key + format( ": %+.3f s, weight %.1f, %.0f shots", nums[ 0 ] / nums[ 1 ], nums[ 1 ], nums[ 2 ] ) )
+	}
+}
+
 function LearnCellKey( pos )
 {
 	return "c " + floor( pos.x / LEARN_CELL ).tointeger() + "_" + floor( pos.y / LEARN_CELL ).tointeger()
@@ -396,8 +443,10 @@ function Learn_OnMatchStarted()
 {
 	file.started = true
 	file.botKillers = {}
+	file.worldDeaths = {}
 	LearnAdd( ::PilotBotsLearning.map, "matches", 0, 1 )
 	LearnAdd( ::PilotBotsLearning.tactics, "matches", 0, 1 )
+	LearnAdd( ::PilotBotsLearning.aim, "matches", 0, 1 )
 	foreach ( name, data in ::PilotBotsLearning.players )
 		LearnAdd( data, "matches", 0, 1 )
 	LearnLog( "match started on " + file.mapName + " (" + GameRules.GetGameMode() + ")" )
@@ -421,6 +470,7 @@ function Learn_OnMatchFinished()
 	}
 	LearnLog( "match finished, winner team " + winner )
 	LearnSave( "match end" )
+	Learn_LogLeads()
 }
 
 //---------------------------------------------------------
@@ -554,6 +604,40 @@ function Learn_LogBotKillers()
 		line += ( line == "" ? "" : ", " ) + count + " by " + kind
 	if ( line != "" )
 		LearnLog( "bot deaths this match: " + line )
+
+	line = ""
+	foreach ( cause, count in file.worldDeaths )
+		line += ( line == "" ? "" : ", " ) + count + " by " + cause
+	if ( line != "" )
+		LearnLog( "world or self deaths this match: " + line )
+}
+
+function Learn_SourceName( id )
+{
+	if ( file.sourceNames == null )
+	{
+		file.sourceNames = {}
+		foreach ( name, value in getconsttable().eDamageSourceId )
+			file.sourceNames[ value ] <- name
+	}
+	return ( id in file.sourceNames ) ? file.sourceNames[ id ] : "source " + id
+}
+
+// A bot killed by nobody: what did it (a fall, its own rocket, an ejection...), one line each.
+function Learn_LogWorldDeath( victim, damageInfo )
+{
+	local attacker = damageInfo.GetAttacker()
+	local inflictor = damageInfo.GetInflictor()
+	local own = IsValid( attacker ) && attacker == victim
+	local cause = Learn_SourceName( damageInfo.GetDamageSourceIdentifier() ) + ( own ? " (self)" : "" )
+	file.worldDeaths[ cause ] <- ( cause in file.worldDeaths ) ? file.worldDeaths[ cause ] + 1 : 1
+
+	local org = victim.GetOrigin()
+	LearnLog( "world or self death: " + victim.GetPlayerName() + ( victim.IsTitan() ? " (titan)" : " (pilot)" ) + " by " + cause
+		+ ", damage " + damageInfo.GetDamage()
+		+ ", attacker " + ( own ? "self" : ( IsValid( attacker ) ? attacker.GetClassname() : "none" ) )
+		+ ", inflictor " + ( IsValid( inflictor ) ? inflictor.GetClassname() : "none" )
+		+ format( ", at %.0f %.0f %.0f", org.x, org.y, org.z ) )
 }
 
 function Learn_RecordKill( victim, damageInfo )
@@ -578,6 +662,11 @@ function Learn_RecordKill( victim, damageInfo )
 		LearnAdd( map, LearnCellKey( victim.GetOrigin() ), LEARN_C_BOT_DEATHS, LEARN_C_SLOTS )
 		local kind = Learn_KillerKind( attacker, victim )
 		file.botKillers[ kind ] <- ( kind in file.botKillers ) ? file.botKillers[ kind ] + 1 : 1
+		if ( kind == "world or self" )
+		{
+			try { Learn_LogWorldDeath( victim, damageInfo ) }
+			catch ( e ) { LearnLog( "world death log failed: " + e ) }
+		}
 	}
 	else if ( LearnIsHuman( victim ) )
 		LearnAdd( map, LearnCellKey( victim.GetOrigin() ), LEARN_C_HUMAN_DEATHS, LEARN_C_SLOTS )

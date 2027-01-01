@@ -1864,6 +1864,9 @@ function InitOffhandWeaponHud( cockpit, player, offhandIndex )
 		cockpit.s.offhandHud[offhandIndex].bar.Show()
 		cockpit.s.offhandHud[offhandIndex].count.Hide()
 	}
+
+	if ( weapon.GetClassname() == "mp_ability_deployable_cover" )
+    	DrawDeployableCoverBar( cockpit.s.offhandHud[offhandIndex], player, weapon )
 }
 
 function GetOffhandProgressSource( weapon )
@@ -2254,6 +2257,9 @@ function UpdateOffhandHUD( cockpit, player, index )
 	//	cockpit.s.offhandHud[index].icon.SetImage( "HUD/dpad_bubble_shield_charge_" + ammo )
 	//}
 
+	if ( classname == "mp_ability_deployable_cover" )
+  		DrawDeployableCoverBar( cockpit.s.offhandHud[index], player, offhandWeapon )
+
 	if ( index != OFFHAND_RIGHT )
 		return
 
@@ -2290,6 +2296,27 @@ function UpdateOffhandHUD( cockpit, player, index )
 		cockpit.s.offhandHud[OFFHAND_RIGHT].hint.ClearPulsate()
 		cockpit.s.offhandHud[OFFHAND_RIGHT].hint.SetText( "#OFFHAND1_KEY_BINDING" )
 	}
+}
+
+// Hacky way to get deployable cover to also use the cooldown bar
+function DrawDeployableCoverBar( hud, player, weapon )
+{
+    local cooldown = PlayerHasPassive( player, PAS_POWER_CELL ) ? 16.67 : 25.0
+    local duration = weapon.GetWeaponInfoFileKeyField( "fire_duration" ).tofloat()
+    local remaining = weapon.GetNextAttackAllowedTime() - Time()
+
+    hud.showBar = true
+    hud.bar.Show()
+    hud.count.Hide()
+    hud.bar.SetBarProgressSource( ProgressSource.PROGRESS_SOURCE_SCRIPTED )
+    hud.bar.SetBarProgressRemap( 0.0, 1.0, 0.0, 1.0 )
+
+    if ( player.GetWeaponAmmoLoaded( weapon ) > 0 || remaining <= 0 || remaining > duration + cooldown )
+        hud.bar.SetBarProgress( 1.0 )
+    else if ( remaining > cooldown )   // shield up: drain
+        hud.bar.SetBarProgressAndRate( ( remaining - cooldown ) / duration, -1.0 / duration )
+    else                               // recharging: fill
+        hud.bar.SetBarProgressAndRate( 1.0 - remaining / cooldown, 1.0 / cooldown )
 }
 
 function GetActiveTrapsOfClassname( player, classname )

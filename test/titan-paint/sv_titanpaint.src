@@ -1,0 +1,280 @@
+// Titan paint, server side: keeps the paint of each custom Titan loadout and tells the clients which color each
+// player's Titan has. The painting is done by the client (cl_titanpaint.nut), the picking by the menu
+// (ui_titanpaint.nut).
+//
+// A color is picked in the lobby only. In a match a Titan keeps the color of the loadout it was called with, so the
+// color changes only by calling a Titan of another loadout.
+// Made by test/titan-paint/build_addon.py in the Pilot Bots project.
+const TITANPAINT_MAX_LOADOUTS = 64
+
+::TitanPaint <- {
+	names = [ @NAMES@ ],
+	choices = {},	// player name -> { custom loadout number -> color }
+	marks = {},		// player name -> { ent, owner, text }, what every client is told about the player
+	asked = {},		// names of the players who have this mod
+	botMark = null,	// one marker for all bots
+	botText = "",
+	failed = false,
+}
+
+::TitanPaint_Log <- function( text )
+{
+	if ( "PilotBotsLog" in getroottable() )
+		PilotBotsLog( "titan paint: " + text )
+	else
+		printl( "titan paint: " + text )
+}
+
+// The colors picked are kept by pilotbots.dll in titanpaint.txt, one "<loadout>:<color>,... <player name>" per line.
+::TitanPaint_Load <- function()
+{
+	if ( !( "PilotBotsDataLoad" in getroottable() ) )
+		return
+	foreach ( line in split( PilotBotsDataLoad( "titanpaint" ), "\n" ) )
+	{
+		local at = line.find( " " )
+		if ( at == null )
+			continue
+		local colors = {}
+		foreach ( pair in split( line.slice( 0, at ), "," ) )
+		{
+			local colon = pair.find( ":" )
+			if ( colon == null )
+				continue
+			local color = pair.slice( colon + 1 ).tointeger()
+			if ( color >= 0 && color < TitanPaint.names.len() )
+				colors[ pair.slice( 0, colon ).tointeger() ] <- color
+		}
+		if ( colors.len() > 0 )
+			TitanPaint.choices[ line.slice( at + 1 ) ] <- colors
+	}
+}
+
+::TitanPaint_Pairs <- function( name )
+{
+	local text = ""
+	if ( name in TitanPaint.choices )
+	{
+		foreach ( loadout, color in TitanPaint.choices[ name ] )
+			text += ( text == "" ? "" : "," ) + loadout + ":" + color
+	}
+	return text
+}
+
+::TitanPaint_Save <- function()
+{
+	if ( !( "PilotBotsDataSave" in getroottable() ) )
+		return
+	local text = ""
+	foreach ( name, colors in TitanPaint.choices )
+	{
+		if ( colors.len() > 0 )
+			text += TitanPaint_Pairs( name ) + " " + name + "\n"
+	}
+	PilotBotsDataSave( "titanpaint", text )
+}
+
+// Every client learns the paints from the game's own network markers: a script_ref with a name and an owner is sent to all
+// players, also the ones who join later. Clients without this mod don't know the name and ignore it.
+// The name is "titanpaint|<color of the Titan>|<loadout>:<color>,...".
+::TitanPaint_CreateMark <- function( text, owner )
+{
+	local ent = CreateEntity( "script_ref" )
+	ent.SetOrigin( Vector( 0, 0, 0 ) )
+	ent.SetName( text )
+	ent.kv.spawnflags = 3	// sent to clients
+	if ( owner != null )
+		ent.SetOwner( owner )
+	DispatchSpawn( ent, true )
+	return ent
+}
+
+::TitanPaint_Mark <- function( player, text )
+{
+	local name = player.GetPlayerName()
+	if ( name in TitanPaint.marks )
+	{
+		local mark = TitanPaint.marks[ name ]
+		if ( mark.text == text && mark.owner == player && IsValid( mark.ent ) )
+			return false
+		if ( IsValid( mark.ent ) )
+			mark.ent.Kill()
+	}
+	TitanPaint.marks[ name ] <- { ent = TitanPaint_CreateMark( text, player ), owner = player, text = text }
+	return true
+}
+
+::TitanPaint_RemoveOldMarks <- function()
+{
+	local gone = []
+	foreach ( name, mark in TitanPaint.marks )
+	{
+		if ( !IsValid( mark.owner ) )
+			gone.append( name )
+	}
+	foreach ( name in gone )
+	{
+		if ( IsValid( TitanPaint.marks[ name ].ent ) )
+			TitanPaint.marks[ name ].ent.Kill()
+		delete TitanPaint.marks[ name ]
+	}
+}
+
+// A bot's paint follows from its name and its loadout: the same bot with the same loadout always looks the same.
+::TitanPaint_BotColor <- function( bot )
+{
+	if ( !( "titan" in bot.playerClassData ) || !( "playerSetFile" in bot.playerClassData.titan ) )
+		return -1
+	local loadout = bot.playerClassData.titan
+	local text = bot.GetPlayerName() + loadout.playerSetFile + loadout.primaryWeapon
+	foreach ( slot in [ 0, 1 ] )
+	{
+		if ( "offhandWeapons" in loadout && loadout.offhandWeapons && slot in loadout.offhandWeapons && "weapon" in loadout.offhandWeapons[ slot ] )
+			text += loadout.offhandWeapons[ slot ].weapon
+	}
+	local hash = 7
+	for ( local i = 0; i < text.len(); i++ )
+		hash = ( hash * 31 + text[ i ] ) % 1000003
+	return hash % TitanPaint.names.len()
+}
+
+// The color of the loadout the player has selected: -1 for the preset ones, which can't be edited.
+::TitanPaint_LoadoutColor <- function( player )
+{
+	if ( player.IsBot() )
+		return TitanPaint_BotColor( player )
+	local name = player.GetPlayerName()
+	if ( !( name in TitanPaint.choices ) || !( "titanLoadoutIndex" in player.s ) || !player.s.titanLoadoutCustom )
+		return -1
+	local colors = TitanPaint.choices[ name ]
+	return player.s.titanLoadoutIndex in colors ? colors[ player.s.titanLoadoutIndex ] : -1
+}
+
+// The color of the player's Titan, kept on its soul from the moment it exists. With no Titan it is the color the next
+// one will have, so the clients know it before the Titan falls.
+::TitanPaint_Color <- function( player )
+{
+	local titan = player.IsTitan() ? player : player.GetPetTitan()
+	local soul = IsValid( titan ) ? titan.GetTitanSoul() : null
+	if ( !IsValid( soul ) )
+		return TitanPaint_LoadoutColor( player )
+	// modes that start in a Titan let the loadout change for a few seconds after spawning, and the Titan with it
+	// A Titan that was called keeps its paint for good.
+	if ( !( "titanPaint" in soul.s ) )
+	{
+		soul.s.titanPaint <- TitanPaint_LoadoutColor( player )
+		soul.s.titanPaintSpawnedIn <- player.IsTitan()
+	}
+	else if ( soul.s.titanPaintSpawnedIn && player.IsTitan() && player.s.inGracePeriod )
+		soul.s.titanPaint = TitanPaint_LoadoutColor( player )
+	return soul.s.titanPaint
+}
+
+::TitanPaint_Update <- function( player )
+{
+	local name = player.GetPlayerName()
+	if ( !( name in TitanPaint.choices ) && !( name in TitanPaint.asked ) )
+		return
+	// no paint in the lobby, nor in Fireteam, where the Titans' looks tell the teams apart
+	local color = GetMapName() == "mp_lobby" || GAMETYPE == FIRETEAM ? -1 : TitanPaint_Color( player )
+	if ( TitanPaint_Mark( player, "titanpaint|" + color + "|" + TitanPaint_Pairs( name ) ) )
+		TitanPaint_Log( name + ": " + ( color < 0 ? "no paint" : TitanPaint.names[ color ] ) )
+}
+
+// Bots share one marker, "titanpaintbots|<entity number>:<color>,...": the game has few entities to spare.
+::TitanPaint_UpdateBots <- function()
+{
+	if ( GetMapName() == "mp_lobby" || GAMETYPE == FIRETEAM )
+		return
+	local text = ""
+	foreach ( player in GetPlayerArray() )
+	{
+		if ( !IsValid( player ) || !player.IsBot() )
+			continue
+		local color = TitanPaint_Color( player )
+		if ( color >= 0 )
+			text += ( text == "" ? "" : "," ) + player.GetEntIndex() + ":" + color
+	}
+	if ( text == TitanPaint.botText && ( text == "" || IsValid( TitanPaint.botMark ) ) )
+		return
+	if ( IsValid( TitanPaint.botMark ) )
+		TitanPaint.botMark.Kill()
+	TitanPaint.botText = text
+	TitanPaint.botMark = text == "" ? null : TitanPaint_CreateMark( "titanpaintbots|" + text, null )
+	TitanPaint_Log( "bots " + text )
+}
+
+::TitanPaint_Think <- function()
+{
+	while ( !TitanPaint.failed )
+	{
+		wait 0.2
+		try
+		{
+			TitanPaint_RemoveOldMarks()
+			TitanPaint_UpdateBots()
+		}
+		catch ( e )
+		{
+			TitanPaint.failed = true
+			TitanPaint_Log( "ERROR " + e )
+		}
+		foreach ( player in GetPlayerArray() )
+		{
+			if ( !IsValid( player ) || player.IsBot() )
+				continue
+			try { TitanPaint_Update( player ) }
+			catch ( e )
+			{
+				TitanPaint.failed = true
+				TitanPaint_Log( "ERROR " + e )
+			}
+		}
+	}
+}
+
+// The paint menu: TitanPaintSet <custom loadout number> <color>, -1 for none. In the lobby only, but a player who joins
+// a match may still bring the paints this server doesn't know.
+function TitanPaint_ClientCommand_Set( player, ... )
+{
+	if ( !IsValid( player ) || player.IsBot() || vargc != 2 )
+		return true
+	local loadout = null
+	local color = null
+	try
+	{
+		loadout = vargv[0].tointeger()
+		color = vargv[1].tointeger()
+	}
+	catch ( e ) { return true }
+	if ( loadout < 0 || loadout >= TITANPAINT_MAX_LOADOUTS || color < -1 || color >= TitanPaint.names.len() )
+		return true
+
+	local name = player.GetPlayerName()
+	if ( !( name in TitanPaint.choices ) )
+		TitanPaint.choices[ name ] <- {}
+	if ( GetMapName() != "mp_lobby" && ( color < 0 || loadout in TitanPaint.choices[ name ] ) )
+		return true
+	if ( color >= 0 )
+		TitanPaint.choices[ name ][ loadout ] <- color
+	else if ( loadout in TitanPaint.choices[ name ] )
+		delete TitanPaint.choices[ name ][ loadout ]
+	TitanPaint_Save()
+	TitanPaint_Log( name + " picked " + ( color < 0 ? "none" : TitanPaint.names[ color ] ) + " for loadout " + loadout )
+	return true
+}
+
+// A client's scripts have just started: it has this mod and wants its saved paints.
+function TitanPaint_ClientCommand_Get( player, ... )
+{
+	if ( !IsValid( player ) || player.IsBot() )
+		return true
+	TitanPaint.asked[ player.GetPlayerName() ] <- true
+	return true
+}
+
+TitanPaint_Load()
+AddClientCommandCallback( "TitanPaintSet", TitanPaint_ClientCommand_Set )
+AddClientCommandCallback( "TitanPaintGet", TitanPaint_ClientCommand_Get )
+TitanPaint_Log( "running, " + TitanPaint.choices.len() + " player(s) saved" )
+thread TitanPaint_Think()

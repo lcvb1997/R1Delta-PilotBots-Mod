@@ -140,6 +140,7 @@ static const LauncherBuild* g_lb;
 // server.dll (R1Delta 5.x: server_local.dll, same bytes)
 static const uintptr_t kGpGlobals = 0xC310C0;		// CServerGameDLL::DLLInit stores pGlobals here
 static const uintptr_t kPlayerMoveRunCommand = 0x514F00;
+static const uintptr_t kParentToWorldAngles = 0x4E2D20;	// see LocalViewAngles
 static const uintptr_t kChangeTeam = 0x554660;		// CPortal_Player::ChangeTeam
 static const uintptr_t kClientFullyConnected = 0x1499E0;
 static const uintptr_t kEntityConstant = 0xD42040;	// CBaseEntity script class, for entity args
@@ -155,15 +156,25 @@ static const uintptr_t kHostError = 0x130510;
 static const uintptr_t kConVarCtor = 0x481AF0;
 static const uintptr_t kCLCopyExistingEntityTfo = 0x81B60;	// same struct offsets (+0x10, +0x28, frame +0x3C)
 static const uintptr_t kHostErrorTfo = 0x17ECC0;				// "Host_Error: recursively entered"
+static const uintptr_t kEDAllocTfo = 0x1A3810;				// ED_Alloc ("ED_Alloc: no free edicts"), see Hook_EDAlloc...
+static const uintptr_t kNumEdictsTfo = 0x2998474;			// ...and the sv.num_edicts, max_edicts and edicts it reads
+static const uintptr_t kMaxEdictsTfo = 0x2998478;
+static const uintptr_t kEdictsTfo = 0x2998480;
 static uintptr_t g_hostError;	// absolute address of the Host_Error of the loaded engine
 
 // Original first bytes (a hook by R1Delta replaces them with a JMP, which is accepted too).
 static const unsigned char kSigAddSquirrelReg[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20 };	// same in both launcher builds
 static const unsigned char kSigRunCommand[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x70, 0x10, 0x48 };
+static const unsigned char kSigParentToWorldAngles[] = { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x08, 0x49, 0x89, 0x73, 0x10, 0x57, 0x48, 0x81, 0xEC, 0xC0 };
 static const unsigned char kSigChangeTeam[] = { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57, 0x48 };
 static const unsigned char kSigClientFullyConnected[] = { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xF6, 0x02, 0x04 };
 static const unsigned char kSigCLCopyExistingEntity[] = { 0x40, 0x53, 0x55, 0x57, 0x41, 0x55, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x70 };
 static const unsigned char kSigCLCopyExistingEntityTfo[] = { 0x40, 0x55, 0x56, 0x41, 0x54, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x78, 0x4C, 0x8B, 0x49, 0x38 };
+// Up to where it has read sv.num_edicts and sv.edicts, relative addresses included: a match also proves kNumEdictsTfo and kEdictsTfo.
+static const unsigned char kSigEDAllocTfo[] = { 0x40, 0x53, 0xB8, 0x20, 0x10, 0x00, 0x00, 0xE8, 0xD4, 0x98, 0x2F, 0x00, 0x48, 0x2B, 0xE0,
+	0x85, 0xC9, 0x78, 0x3E, 0x3B, 0x0D, 0x4B, 0x4C, 0x7F, 0x02, 0x7C, 0x0B, 0x33, 0xC0, 0x48, 0x81, 0xC4, 0x20, 0x10, 0x00, 0x00, 0x5B,
+	0xC3, 0x48, 0x63, 0xC1, 0x48, 0x6B, 0xD8, 0x38, 0x48, 0x03, 0x1D, 0x3C, 0x4C, 0x7F, 0x02 };
+constexpr size_t kEDAllocBody = 0x13;	// where the first of those reads starts, past what a hook replaces
 static const unsigned char kSigHostError[] = { 0x48, 0x89, 0x4C, 0x24, 0x08, 0x48, 0x89, 0x54, 0x24, 0x10 };
 static const unsigned char kSigConVarCtor[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10 };
 static const unsigned char kSigServerPrint[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x50, 0x10, 0x4C, 0x89, 0x40, 0x18 };	// same in both launcher builds
@@ -335,6 +346,8 @@ static int GetPlayerSlot(uintptr_t player)
 	return static_cast<int>(index);
 }
 
+constexpr size_t kEntityParent = 0x1C8;	// handle of what it is attached to, -1 for nothing
+
 static bool IsFakeClient(uintptr_t player)
 {
 	return (*reinterpret_cast<unsigned int*>(player + kPlayerFlagsOffset) & kFlFakeClient) != 0;
@@ -345,6 +358,7 @@ static bool IsFakeClient(uintptr_t player)
 //=============================================================================
 namespace BotUserCmd {
 	constexpr size_t kWorldViewAngles = 0x0C;
+	constexpr size_t kUseLocalViewAngles = 0x18;	// byte
 	constexpr size_t kLocalViewAngles = 0x1C;
 	constexpr size_t kForwardMove = 52;
 	constexpr size_t kSideMove = 56;
@@ -403,6 +417,52 @@ static void WriteVector(uintptr_t address, float x, float y, float z)
 	vec[2] = z;
 }
 
+// Angles <-> rotation matrix, as the engine has them (pitch, yaw, roll in degrees; columns forward, left, up).
+static void AnglesToMatrix(const float* angles, float m[3][3])
+{
+	constexpr float kRad = 3.14159265358979f / 180.0f;
+	const float sp = std::sin(angles[0] * kRad), cp = std::cos(angles[0] * kRad);
+	const float sy = std::sin(angles[1] * kRad), cy = std::cos(angles[1] * kRad);
+	const float sr = std::sin(angles[2] * kRad), cr = std::cos(angles[2] * kRad);
+	m[0][0] = cp * cy; m[0][1] = sr * sp * cy - cr * sy; m[0][2] = cr * sp * cy + sr * sy;
+	m[1][0] = cp * sy; m[1][1] = sr * sp * sy + cr * cy; m[1][2] = cr * sp * sy - sr * cy;
+	m[2][0] = -sp;     m[2][1] = sr * cp;                m[2][2] = cr * cp;
+}
+
+// World view angles as seen from a parent turned by parentAngles.
+static void WorldToLocalAngles(const float* parentAngles, const float* world, float* local)
+{
+	constexpr float kDeg = 180.0f / 3.14159265358979f;
+	float p[3][3], w[3][3], l[3][3];
+	AnglesToMatrix(parentAngles, p);
+	AnglesToMatrix(world, w);
+	for (int i = 0; i < 3; ++i)
+		for (int j = 0; j < 3; ++j)
+			l[i][j] = p[0][i] * w[0][j] + p[1][i] * w[1][j] + p[2][i] * w[2][j];
+	const float flat = std::sqrt(l[0][0] * l[0][0] + l[1][0] * l[1][0]);
+	local[0] = std::atan2(-l[2][0], flat) * kDeg;
+	local[1] = flat > 0.001f ? std::atan2(l[1][0], l[0][0]) * kDeg : std::atan2(-l[0][1], l[1][1]) * kDeg;
+	local[2] = flat > 0.001f ? std::atan2(l[2][1], l[2][2]) * kDeg : 0.0f;
+}
+
+// A player attached to something (an execution, a rodeo, a dropship) keeps his view relative to it, and his client
+// sends it that way, with a byte that says so. Without the byte the server turns the command's world angles by the
+// parent, stores that as the relative view, and turns it by the parent again to get the eyes: a bot that looked at
+// its execution's victim (-101 degrees) ended up at 58, with the kill replay's camera facing away.
+// kParentToWorldAngles turns angles by the parent; from zero angles it gives the parent's own.
+static bool LocalViewAngles(uintptr_t player, const float* world, float* local)
+{
+	typedef float* (__fastcall* ParentToWorldAngles_t)(uintptr_t, float*, const float*);
+	static const bool known = SIG_OK(g_server, kParentToWorldAngles, kSigParentToWorldAngles);
+	if (!known || *reinterpret_cast<const int*>(player + kEntityParent) == -1)
+		return false;
+	const float zero[3] = {};
+	float parent[3] = {};
+	reinterpret_cast<ParentToWorldAngles_t>(g_server + kParentToWorldAngles)(player, parent, zero);
+	WorldToLocalAngles(parent, world, local);
+	return true;
+}
+
 static void ApplyToUserCmd(uintptr_t player, uintptr_t userCmd)
 {
 	const int slot = GetPlayerSlot(player);
@@ -435,7 +495,11 @@ static void ApplyToUserCmd(uintptr_t player, uintptr_t userCmd)
 		buttons |= BotButtons::kMoveLeft;
 
 	WriteVector(userCmd + BotUserCmd::kWorldViewAngles, input.pitch, input.yaw, 0.0f);
-	WriteVector(userCmd + BotUserCmd::kLocalViewAngles, input.pitch, input.yaw, 0.0f);
+	const float world[3] = { input.pitch, input.yaw, 0.0f };
+	float local[3] = { input.pitch, input.yaw, 0.0f };
+	const bool attached = LocalViewAngles(player, world, local);
+	*reinterpret_cast<unsigned char*>(userCmd + BotUserCmd::kUseLocalViewAngles) = attached ? 1 : 0;
+	WriteVector(userCmd + BotUserCmd::kLocalViewAngles, local[0], local[1], local[2]);
 	*reinterpret_cast<float*>(userCmd + BotUserCmd::kForwardMove) = input.forward;
 	*reinterpret_cast<float*>(userCmd + BotUserCmd::kSideMove) = input.side;
 	*reinterpret_cast<float*>(userCmd + BotUserCmd::kUpMove) = input.up;
@@ -1168,6 +1232,137 @@ static void Hook_CL_CopyExistingEntity(uintptr_t info)
 }
 
 //=============================================================================
+// Entity count: what fills the entity list ("ED_Alloc: no free edicts")
+//=============================================================================
+// The engine closes the game when an entity is created with none of its edicts free (4096 on R1Delta 5.1.3), and the
+// crash report only shows who asked for the last one. So as the list grows past each mark, and again
+// when it's almost full, what is in it goes to pilotbots.log: entities per class, and the models of
+// the most common ones. Read the same way ED_Alloc itself does before that error.
+typedef void* (*EDAlloc_t)(int);
+static EDAlloc_t g_edAllocOriginal;
+constexpr int kEdictLogFirst = 1000;		// normal matches were seen to stay around 850
+constexpr int kEdictLogStep = 200;
+constexpr int kEdictLogFew = 48;			// almost full: this few left...
+constexpr ULONGLONG kEdictLogFewMs = 10000;	// ...logged at most this often
+constexpr unsigned int kEdictFree = 2;
+constexpr unsigned int kEdictFull = 4;
+
+// Class and model of an entity; false for a free edict or one still being set up.
+static bool ReadEdict(uintptr_t edict, char* cls, char* model, size_t size)
+{
+	cls[0] = model[0] = '\0';
+	__try {
+		const unsigned int flags = *reinterpret_cast<unsigned int*>(edict);
+		if (flags & kEdictFree)
+			return false;
+		const uintptr_t networkable = *reinterpret_cast<uintptr_t*>(edict + 0x28);
+		const uintptr_t unknown = *reinterpret_cast<uintptr_t*>(edict + 0x30);
+		if (!(flags & kEdictFull) || !networkable || !unknown)
+			return true;
+		typedef const char* (*GetClassName_t)(uintptr_t);
+		typedef const char** (*GetModelName_t)(uintptr_t, const char**);
+		const char* name = (*reinterpret_cast<GetClassName_t**>(networkable))[3](networkable);
+		if (name)
+			strncpy_s(cls, size, name, _TRUNCATE);
+		const char* result = nullptr;
+		const char** modelName = (*reinterpret_cast<GetModelName_t**>(unknown))[7](unknown, &result);
+		if (modelName && *modelName)
+			strncpy_s(model, size, *modelName, _TRUNCATE);
+		return true;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return true;
+	}
+}
+
+static int CountUsedEdicts(uintptr_t edicts, int count)
+{
+	int used = 0;
+	for (int i = 0; i < count; i++) {
+		if (!(*reinterpret_cast<unsigned int*>(edicts + i * kEdictSize) & kEdictFree))
+			used++;
+	}
+	return used;
+}
+
+typedef std::vector<std::pair<std::string, int>> NameCounts;
+
+static void AddName(NameCounts& counts, const char* name)
+{
+	for (auto& entry : counts) {
+		if (entry.first == name) {
+			entry.second++;
+			return;
+		}
+	}
+	counts.push_back({ name, 1 });
+}
+
+static std::string TopNames(NameCounts& counts, size_t most)
+{
+	std::stable_sort(counts.begin(), counts.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+	std::string text;
+	for (size_t i = 0; i < counts.size() && i < most && text.size() < 800; i++)
+		text += (i ? ", " : "") + (counts[i].first.empty() ? std::string("(none)") : counts[i].first) + " " + std::to_string(counts[i].second);
+	return text;
+}
+
+static void LogEdicts(uintptr_t edicts, int count, int limit, const char* why)
+{
+	NameCounts classes;
+	std::vector<std::pair<std::string, std::string>> all;	// class, model
+	char cls[128], model[128];
+	for (int i = 0; i < count; i++) {
+		if (!ReadEdict(edicts + i * kEdictSize, cls, model, sizeof(cls)))
+			continue;
+		AddName(classes, cls);
+		all.push_back({ cls, model });
+	}
+	const std::string top = TopNames(classes, 20);
+	Log("entities: %s: %d in use, %d slots opened, limit %d", why, (int)all.size(), count, limit);
+	Log("entities:   %s", top.c_str());
+	for (size_t i = 0; i < classes.size() && i < 3; i++) {
+		NameCounts models;
+		for (const auto& entry : all) {
+			if (entry.first == classes[i].first)
+				AddName(models, entry.second.c_str());
+		}
+		const std::string text = TopNames(models, 8);
+		Log("entities:   %s models: %s", classes[i].first.empty() ? "(none)" : classes[i].first.c_str(), text.c_str());
+	}
+}
+
+static void* Hook_EDAlloc(int index)
+{
+	static int nextMark = kEdictLogFirst;
+	static int lastCount;
+	static ULONGLONG lastFewLog;
+	const int count = *reinterpret_cast<const int*>(g_engine + kNumEdictsTfo);	// (highest slot opened so far; only goes down on a new map)
+	const int limit = *reinterpret_cast<const int*>(g_engine + kMaxEdictsTfo);
+	const uintptr_t edicts = *reinterpret_cast<const uintptr_t*>(g_engine + kEdictsTfo);
+	if (count < lastCount) {
+		nextMark = kEdictLogFirst;
+		lastFewLog = 0;
+	}
+	lastCount = count;
+	if (edicts && count >= kEdictLogFirst && count <= limit && limit <= 16384) {
+		if (count >= nextMark) {
+			while (nextMark <= count)
+				nextMark += kEdictLogStep;
+			LogEdicts(edicts, count, limit, "growing");
+		}
+		if (count > limit - kEdictLogFew) {
+			const ULONGLONG now = GetTickCount64();
+			if ((!lastFewLog || now - lastFewLog >= kEdictLogFewMs) && CountUsedEdicts(edicts, count) > limit - kEdictLogFew) {
+				lastFewLog = now;
+				LogEdicts(edicts, count, limit, "ALMOST FULL");
+			}
+		}
+	}
+	return g_edAllocOriginal(index);
+}
+
+//=============================================================================
 // Console variables used by the bot scripts and the private match menu
 //=============================================================================
 constexpr int FCVAR_GAMEDLL = 1 << 2;
@@ -1346,6 +1541,12 @@ static void InstallLateHooks(bool serverVM)
 		HookOne("CL_CopyExistingEntity", clCopy, reinterpret_cast<void*>(&Hook_CL_CopyExistingEntity), reinterpret_cast<void**>(&g_clCopyOriginal));
 	else
 		Log("engine.dll bytes do not match; CL_CopyExistingEntity guard NOT installed");
+	// R1Delta 5.1.3 hooks ED_Alloc too: its JMP replaces the first bytes, and the rest still has to match.
+	if (SIG_OK(g_engine, kEDAllocTfo, kSigEDAllocTfo)
+		|| (IsJmp(g_engine + kEDAllocTfo) && Matches(g_engine + kEDAllocTfo + kEDAllocBody, kSigEDAllocTfo + kEDAllocBody, sizeof(kSigEDAllocTfo) - kEDAllocBody)))
+		HookOne("ED_Alloc", g_engine + kEDAllocTfo, reinterpret_cast<void*>(&Hook_EDAlloc), reinterpret_cast<void**>(&g_edAllocOriginal));
+	else
+		Log("engine.dll bytes do not match; entity count NOT installed");
 	if (g_lb && SIG_OR_JMP(g_launcher, g_lb->serverPrint, kSigServerPrint))
 		HookOne("server script print", g_launcher + g_lb->serverPrint, reinterpret_cast<void*>(&Hook_ServerPrint), reinterpret_cast<void**>(&g_serverPrintOriginal));
 	s_lateHooksOk = ok;

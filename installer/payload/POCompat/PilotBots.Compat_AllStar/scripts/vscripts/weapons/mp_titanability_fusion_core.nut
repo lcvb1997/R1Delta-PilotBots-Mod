@@ -350,11 +350,22 @@ function HoverTitanWizardry( player, soul, vel_z )
 	return
 }
 
+// AllStar: make sure they don't have vortex out or it breaks. Pilot Bots compat: players only, the titan can
+// be an NPC by the time the core ends (its pilot left).
+function PutAwayVortex( titan )
+{
+	if ( !titan.IsPlayer() )
+		return
+	titan.HolsterWeapon()
+	titan.DeployWeapon()
+}
+
 // Pilot Bots compat: the weapons before the core are kept on the titan's soul too, so each titan gets
 // its own back (these globals were shared by every titan in its core at the same time). The cores call
 // TakePlayerWeapons before they read the globals to give the weapon back: it sets them to this soul's.
 function RegisterPreviousWeapons( titan )
 {
+	PutAwayVortex( titan )
 	local active = titan.GetActiveWeapon()
 	local ordnance = titan.GetOffhandWeapon( 0 )
 	local special = titan.GetOffhandWeapon( 1 )
@@ -389,6 +400,7 @@ function TakePlayerWeapons( soul, weapon_type )
 	local titan = IsValid( soul ) ? soul.GetTitan() : null
 	if ( !IsValid( titan ) )
 		return
+	PutAwayVortex( titan )
 
 	local weapon = null
 	switch ( weapon_type )

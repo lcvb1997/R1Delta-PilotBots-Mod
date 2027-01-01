@@ -8,6 +8,8 @@ const BASE_TITAN_COUNT = 4 //Adds 3 for titans and 1 to make a valid array place
 ::Titans_Enum_Placement <- 3
 ::ExpectedCustomScripts <- []
 
+::AS_PilotSkinArray <- [ "", "as_pilot_holo", "as_pilot_wall" ]
+
 const TESTCONST = 99
 const TEAM_ANY = -1
 const TEAM_INVALID = -1

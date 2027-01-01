@@ -336,9 +336,12 @@ WeaponData
 			// TODO
 			"crosshair_index"								"2"
 			"is_burn_mod"									"1"
-
-            "fire_rate"                                       "7"
-            "fire_mode"                                       "auto"
+            "fire_mode"                                     "auto"
+            
+            "burst_fire_count"                                "0"
+            "burst_fire_delay"                                "0"
+            "npc_min_burst"   								"3"
+	        "npc_max_burst"   								"6"
 		}
         full_burst
         {

@@ -338,7 +338,7 @@ if ( !IsUI() )
 		{
 			//player.SetPersistentVar( "AS_Relic_Start_Complete", false )
 			//player.SetPersistentVar( "AS_CurrentMap", "mp_relic" )
-			player.SetPersistentVar( "AS_PilotSkin", "as_pilot_holo" )
+			player.SetPersistentVar( "AS_PilotSkin", 0 )
 			//""
 			//"as_pilot_holo"
 			//"as_pilot_wall"

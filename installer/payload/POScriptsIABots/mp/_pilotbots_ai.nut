@@ -41,10 +41,23 @@ const BOT_TRAP_ESCAPE_MIN_DIST	= 96.0	// ...not the node we're standing on
 const BOT_LOS_CHECK_INTERVAL	= 0.3	// how often a pilot checks it can still see its next waypoint
 const BOT_BACKTRACK_TIME		= 1.0	// stepping back to the previous waypoint, at most this long
 const BOT_BACKTRACK_NODE_REACHED	= 24.0
+const BOT_BACKTRACK_AGAIN		= 8.0	// stepped back for a waypoint: not for the same one again this soon, just go for it
+const BOT_BACKTRACK_HEAD		= 72.0	// in sight from up here: only the ground's own rise is in the way, not a wall
 const BOT_WHISKER_OFFSET		= 18.0	// side rays this far off center (about the pilot's half width)
 const BOT_WHISKER_LENGTH		= 96.0
 const BOT_WHISKER_STRENGTH		= 0.7
 const BOT_PILOT_NODE_REACHED	= 72.0
+// Nodes no walking route leads to (roofs, mostly: up to a fifth of a map's graph), see IsNodeReachable.
+const BOT_REACH_SAMPLE			= 12		// nodes compared to find the main walkable area
+const BOT_REACH_NEAR_CHECKS		= 40		// nodes tried for the nearest reachable one to a goal
+const BOT_REACH_END_WAIT		= 3.0		// as close as walking gets to a lead: this long to climb or see it, then it's cold
+const BOT_WALKABLE_RADIUS		= 250.0		// a reachable node in sight this close, about at our height: on the ground, not a roof
+const BOT_WALKABLE_MAX_DZ		= 56.0
+const BOT_WALKABLE_CHECK		= 0.5
+// Where a pilot looks while travelling: along the way, the head only gently up and down.
+const BOT_TRAVEL_LOOK_DIST		= 250.0		// closer waypoints tilt the view as if this far away
+const BOT_TRAVEL_PITCH_MAX		= 25.0
+const BOT_TRAVEL_PITCH_SMOOTH	= 0.2		// share of the way there each think
 const BOT_TITAN_NODE_REACHED	= 180.0
 const BOT_TITAN_ENGAGE_DIST		= 1500.0
 const BOT_PILOT_AT_ENGAGE_DIST	= 1600.0	// on foot vs a titan: hold this range and shoot the anti-titan weapon
@@ -238,7 +251,11 @@ const BOT_SNIPER_HIT_RADIUS		= 14.0		// the shot goes when the aim is within thi
 const BOT_SNIPER_MIN_ANGLE		= 0.6		// ...(as an angle, never tighter than this)...
 const BOT_SNIPER_SETTLE_TIME	= 0.2		// ...and has stayed close to it this long
 const BOT_SNIPER_NEAR_SCALE		= 3.0		// "close to it": within this many times that angle
-const BOT_SNIPER_FORCE_TIME		= 1.2		// held close this long without settling: shoot anyway
+const BOT_SNIPER_FORCE_TIME		= 1.2		// held close this long without settling: shoot if nearly on it...
+const BOT_SNIPER_FORCE_SCALE	= 1.5		// ...(within this many times that angle)
+const BOT_SNIPER_LAST_TIME		= 2.5		// still not: shoot anyway, or a target that never holds still is never shot at
+const BOT_SNIPER_BOLT_SPEED		= 10000.0	// speed of the round: only in the weapon's script (mp_weapon_sniper.nut), not in its file
+const BOT_FO_BOW				= "mp_weapon_bow"	// Frontier Overhaul's Bocek: arrows fly faster the further it's drawn
 const BOT_SNIPER_CLOSE_DIST		= 550.0		// a pilot or grunt in sight this close: sidearm out
 const BOT_SNIPER_CLOSE_HOLD		= 2.5		// ...for at least this long
 // Snipers (Kraber and Longbow): the distance to fight a pilot from, and changing spots after shooting, are
@@ -262,7 +279,10 @@ const BOT_RETREAT_ODDS_SURVIVAL	= 0.35		// backing off from a losing fight: odds
 const BOT_RETREAT_ODDS_TEAM	= 0.3		// ...and in the other modes, where a team covers a death (none in Frontier Defense)
 const BOT_RETREAT_COVER_DIST	= 900.0		// backing off: to the nearest spot out of the enemy's sight within this...
 const BOT_RETREAT_REACHED		= 60.0
-const BOT_RETREAT_RUN_MAX		= 500.0		// no turning our back on a pilot aiming at us for cover farther than this
+const BOT_RETREAT_EXPOSED_MAX	= 300.0		// no turning our back on a pilot aiming at us for cover with more than this to run in their sight...
+const BOT_RETREAT_EXPOSED_COST	= 2.0		// ...and of two spots, the one with less of it (each unit in sight counts as this many more to run)
+const BOT_RETREAT_EXPOSED_STEP	= 100.0		// how finely the way there is checked for that...
+const BOT_RETREAT_EXPOSED_STEPS	= 6			// ...in at most this many points
 const BOT_DUEL_WINNABLE			= 0.47		// a duel with at least this chance is fought out (see GetDuelChance)...
 const BOT_DUEL_TURNED			= 0.6		// ...and one that gets this good while backing off is gone back to...
 const BOT_DUEL_TURN_AFTER		= 0.8		// ...this long after the retreat began
@@ -302,13 +322,14 @@ const BOT_NPC_COVER_COOLDOWN	= 4.0		// ...again this long after the last time
 const BOT_NPC_PILOT_BIAS		= 1.0		// target score of an NPC pilot or drone (a plain grunt: BOT_NPC_TARGET_BIAS)
 const BOT_NPC_GUNSHIP_BIAS		= 3.0		// a gunship shrugs off a rifle: anything else in sight first
 const BOT_SPOT_RISK_WEIGHT		= 600.0		// spots where bots keep dying score this much less
-const BOT_ADS_PROBE_CHECKS		= 15		// failed checks before giving up on an ADS button candidate
 
 // Aim: an error offset that's rolled when a target is picked up and then settles while tracking,
 // instead of fresh random shake every tick. Moving/airborne/hipfire keep it from settling as much.
 const BOT_AIM_FLICK_ERROR		= 2.0		// initial error, in multiples of the skill's aim error
 const BOT_AIM_SETTLE			= 0.72		// error kept per think while tracking
 const BOT_AIM_NOISE				= 0.3		// fresh wobble per think, in multiples of the skill's aim error
+const BOT_AIM_TRACK_SMOOTH		= 0.45		// on foot the aim moves along with the target (see TrackTarget): how fast it picks up a new course
+const BOT_AIM_TRACK_LOW			= 0.5		// share of it at the low lethality levels (no lead of their own)
 const BOT_AIM_LEAD_TIME			= 0.1		// lead moving targets by one think (the view lags the target by that much)
 const BOT_FIRE_HESITATE_CHANCE	= 15		// percent of burst gaps that run long (re-aiming, like a person would)
 
@@ -348,6 +369,15 @@ const BOT_TITAN_ORDNANCE_FIRE_WINDOW	= 0.6	// after the press / release, the loc
 // Projectile speeds (units/s) for leading shots; weapons not listed are treated as hitscan.
 // From the weapon scripts (PROJECTILE_SPEED, missileSpeed, ...).
 const BOT_LEAD_MAX_TIME			= 1.2		// never lead further ahead than this
+// Learning how far to lead, by weapon and distance (see UpdateLeadLearning, GetLearnedLead).
+const BOT_LEAD_LEARN_MIN_SPEED	= 60.0		// slower across the view than this: says nothing about the lead
+const BOT_LEAD_LEARN_MAX_OFF	= 3.0		// degrees off the intended aim: a wild shot, says nothing either
+const BOT_LEAD_LEARN_PRIOR		= 25.0		// evidence (speed / 100 squared, per shot) for half the correction
+const BOT_LEAD_LEARN_MAX_BASE	= 0.1		// the correction goes up to this...
+const BOT_LEAD_LEARN_MAX_FLIGHT	= 0.6		// ...plus this share of the shot's flight time
+const BOT_LEAD_LEARN_STALE		= 0.35		// no think for this long: the shot isn't followed any more
+const BOT_LEAD_STEADY_HIGH		= 0.8		// with practice this much of a bot's own over / underlead goes away (lethality high and up)
+const BOT_LEAD_STEADY_LOW		= 0.25		// ...and at the lower levels
 
 // Map knowledge. Bots don't know where enemies are: only where they (or a teammate) last saw
 // one, where a shot at them came from, and an occasional radar-like ping (in the game the
@@ -572,6 +602,7 @@ const BOT_VOID_HULL_TITAN		= 60.0		// ...and this far to each side: the hull is 
 const BOT_VOID_SLIDE_SPEED		= 350.0		// a titan faster than this is checked the way it's sliding, too...
 const BOT_VOID_SLIDE_TIME		= 0.4		// ...this many seconds on
 const BOT_VOID_AHEAD_JUMP		= 260.0		// a pilot's jump comes down about here
+const BOT_SLOPE_RISE_MAX		= 300.0		// ground this much higher ahead is still looked for (see IsGroundRisingTo)
 const BOT_VOID_PROBE			= 2500.0	// ...down this far
 const BOT_VOID_MARGIN			= 128.0		// floor this far below the lowest graph node: a pit
 const BOT_GAP_CHECK_AHEAD		= 72.0
@@ -715,7 +746,42 @@ const BOT_SATCHEL_REACTION_MIN	= 0.15
 const BOT_SATCHEL_REACTION_MAX	= 0.45
 
 // Epilogue evac
-const BOT_EVAC_SHIP_NEAR_NODE	= 1000.0	// the dropship counts as landed once its ramp is this close to the evac point
+const BOT_EVAC_CLIMB_RISE		= 170.0		// no way there on foot: routes with a climb this high (jump, double jump, mantle)...
+const BOT_EVAC_CLIMB_RISE_WALL	= 260.0		// ...or, failing that, this high (up along the wall)...
+const BOT_EVAC_CLIMB_GAP		= 300.0		// ...at most this far across
+const BOT_EVAC_CLIMB_MIN		= 72.0		// the next point of the route this far above us is such a climb...
+const BOT_EVAC_CLIMB_NEAR		= 320.0		// ...once this close
+const BOT_EVAC_ROOF_FLAT		= 1300.0	// launch point on a roof no route leads to: up a climbable wall (see RoofSpotScanStep) this close to it...
+const BOT_EVAC_ROOF_BELOW		= 90.0		// ...onto a roof at most this far below it...
+const BOT_EVAC_ROOF_ABOVE		= 260.0		// ...or above it (one hop up or down)
+const BOT_EVAC_EDGE_DIRS		= 16		// ...found from that roof's own edges, looked for this many ways...
+const BOT_EVAC_EDGE_STEP		= 40.0
+const BOT_EVAC_EDGE_MAX			= 800.0		// ...up to this far
+const BOT_EVAC_EDGE_OUT			= 50.0		// the foot of the climb: this far out from the edge
+const BOT_EVAC_CLIMB_STAGE_TIME	= 7.0		// not up this long after reaching the foot: another way up
+const BOT_EVAC_VIA_CHECKS		= 4			// climbs checked for a route to their foot, per search
+const BOT_EVAC_SHIP_GONE_DIST	= 300.0		// taking off: too late once its ramp is this far from where it waited
+const BOT_EVAC_SHIP_DOWN_DIST	= 120.0		// the dropship is down once its ramp is this close to where it will hover (see GetEvacPrediction)
+const BOT_EVAC_RAMP_UP			= 32.0		// the boarding point is this far above the ramp attachment (EvacShipTrigger)
+// No spot close by: a ledge further out on a level with the ship, run off its edge (see GetEvacLedges).
+const BOT_EVAC_LEDGE_NEAR		= 300.0		// graph nodes this far from the ramp (flat)...
+const BOT_EVAC_LEDGE_FAR		= 1000.0	// ...up to this far are walked from, towards the ramp, to the edge...
+const BOT_EVAC_LEDGE_STEP		= 32.0
+const BOT_EVAC_LEDGE_STOP		= 200.0		// ...or until this close to the ramp
+const BOT_EVAC_LEDGE_NODES		= 16		// nodes walked from, per ramp...
+const BOT_EVAC_LEDGE_APART		= 96.0		// ...this far apart
+const BOT_EVAC_LEDGE_SPEED		= 260.0		// a sprinting pilot: the jump may not need more
+const BOT_EVAC_LEDGE_AHEAD		= 40.0		// jump with the edge this close (every bit of the ledge counts)
+const BOT_EVAC_LEDGE_REACHED	= 150.0		// at the edge: over a pit bots stop well short of it (see AvoidVoid)
+const BOT_EVAC_LEDGE_BONUS		= 300.0		// over a roof that has to be climbed first
+const BOT_EVAC_WAIT_CHECKS		= 3			// places to wait at checked for a route, per search
+const BOT_EVAC_HOLD_DIST		= 96.0		// waiting for the ship: at the spot this close to it...
+const BOT_EVAC_HOLD_LEASH		= 200.0		// ...and back to it once this far off (fighting around it meanwhile)
+const BOT_EVAC_CLAIM_RADIUS		= 80.0		// a spot a teammate is already waiting at...
+const BOT_EVAC_CLAIM_COST		= 90.0		// ...looks this much worse
+const BOT_EVAC_UNDER_FLAT		= 140.0		// waiting spots closer to the ramp than this are under the hull...
+const BOT_EVAC_UNDER_COST		= 150.0		// ...and look this much worse
+const BOT_EVAC_SHIP_NEAR_NODE	= 1000.0	// ...or, not knowing where that is, this close to the evac point
 const BOT_EVAC_BOARD_DIST		= 500.0		// from here, run and jump straight at the ramp
 const BOT_EVAC_TITAN_EXIT_DIST	= 1500.0	// titans hop out this close to the evac point (they can't board)
 // Boarding needs the head (HeadFocus, ~60 above the feet) within 120 of the ramp trigger. A ramp
@@ -730,10 +796,9 @@ const BOT_EVAC_HEAD_MARGIN		= 60.0		// keep jumping while the head is no more th
 const BOT_EVAC_HEAD_REACH		= 220.0		// a ramp up to this far above the standing head is in reach of a jump + double jump
 const BOT_EVAC_GROUND_REACH		= 280.0		// a ramp up to this high above the ground under it (= head height + the above) is boarded from the ground...
 const BOT_EVAC_GROUND_PROBE		= 2000.0	// (how far down the ground is looked for)
-const BOT_EVAC_GROUND_TRIES		= 3			// ...and after this many missed jumps from the ground, a launch point anyway
+const BOT_EVAC_GROUND_TRIES		= 2			// ...and after this many missed jumps from the ground, a launch point anyway
 const BOT_EVAC_GROUND_JUMP_DIST	= 250.0		// from the ground, jump this close to the ramp...
-const BOT_EVAC_RUNUP_MIN_DIST	= 140.0		// ...but standing still closer than this, back off for a run-up first
-const BOT_EVAC_RUNUP_SPEED		= 150.0
+const BOT_EVAC_JUMP_SPEED		= 0.9		// ...with at least this much of the speed the jump needs to get there (see GetEvacJumpSpeed)
 const BOT_EVAC_RUNUP_TIME		= 0.8
 const BOT_EVAC_RAMP_MOVED		= 150.0		// the ramp moved this far (ship still settling): judge it again
 const BOT_EVAC_LAUNCH_MIN_GAP	= 60.0		// launch points: this far from the ramp (flat)...
@@ -745,11 +810,12 @@ const BOT_EVAC_LAUNCH_CHECKS	= 6			// best spots checked for a clear jump line, 
 const BOT_EVAC_ROOF_DIRS		= 12		// roof probes around the ramp
 const BOT_EVAC_LAUNCH_JUMP_DIST	= 300.0		// from a launch point, jump this close to the ramp (or at its edge)
 const BOT_EVAC_LAUNCH_REACHED	= 64.0
-const BOT_EVAC_LAUNCH_REACH_TIME	= 20.0	// a launch point not reached within this (once closer than the next) is dropped
+const BOT_EVAC_LAUNCH_REACH_TIME	= 20.0	// a launch point not reached within this (once closer than the next) is dropped...
+const BOT_EVAC_LAUNCH_REACH_SHIP	= 6.0		// ...or within this with the ship already down
 const BOT_EVAC_LAUNCH_TIMER_DIST	= 1000.0
-const BOT_EVAC_LAUNCH_TRIES		= 3			// ...as is one jumped from this many times without boarding
+const BOT_EVAC_LAUNCH_TRIES		= 2			// ...as is one jumped from this many times without boarding
 const BOT_EVAC_LAUNCH_LOST_DROP	= 96.0		// back on the ground this far below the launch point: climb up again
-const BOT_EVAC_LAUNCH_SEARCH_RETRY	= 2.0
+const BOT_EVAC_LAUNCH_SEARCH_RETRY	= 1.0
 const BOT_EVAC_BAD_LAUNCH_RADIUS	= 120.0	// dropped launch points are avoided (team-wide) this close
 const BOT_EVAC_AIM_CONE			= 55.0		// running for the ship: only turn to shoot what's within this many degrees of the run (keeps the sprint)...
 const BOT_EVAC_SHOOT_DIST		= 1500.0	// ...and this close
@@ -760,7 +826,7 @@ const BOT_EVAC_GRENADE_DODGE_MAX	= 0.8
 // ship, with a clear line to the ramp (see UpdateEvacApproach).
 const BOT_EVAC_APPROACH_MIN_FLAT	= 40.0		// approach nodes: this far from the ramp (flat)...
 const BOT_EVAC_APPROACH_MAX_FLAT	= 440.0		// ...up to this far (inside BOT_EVAC_BOARD_DIST, so boarding starts from there)
-const BOT_EVAC_APPROACH_CHECKS	= 8			// best nodes traced per search...
+const BOT_EVAC_APPROACH_CHECKS	= 8			// best nodes looked at per search...
 const BOT_EVAC_APPROACH_PATHS	= 2			// ...and at most this many of them path-checked
 const BOT_EVAC_APPROACH_REACHED	= 96.0		// standing on the approach node: board from here whatever the line check says
 const BOT_EVAC_APPROACH_RETRY	= 1.0
@@ -768,9 +834,9 @@ const BOT_EVAC_APPROACH_SIDE_BONUS	= 250.0	// approach nodes on the ship's open 
 const BOT_EVAC_DOUBLE_JUMP_VZ	= 50.0		// boarding: double jump once the jump has slowed to this vertical speed (near its top)
 const BOT_EVAC_WALL_KICK_DELAY	= 0.15		// boarding: on a wall this long before jumping off it towards the ramp
 const BOT_EVAC_LOS_INTERVAL		= 0.25		// ramp-in-sight check
-const BOT_EVAC_BOARD_MAX_TIME	= 8.0		// boarding from the ground this long without getting on: try another approach...
-const BOT_EVAC_BOARD_BLOCK		= 4.0		// ...no boarding run for this long meanwhile
-const BOT_EVAC_FORCE_APPROACH_TIME	= 12.0	// ...and, if it wasn't from an approach node, only from one for this long
+const BOT_EVAC_BOARD_MAX_TIME	= 5.0		// boarding from the ground this long without getting on: try another approach...
+const BOT_EVAC_BOARD_BLOCK		= 1.0		// ...no boarding run for this long meanwhile
+const BOT_EVAC_FORCE_APPROACH_TIME	= 5.0	// ...and, if it wasn't from an approach node, only from one for this long
 const BOT_TACTICAL_LOW_HEALTH	= 0.6
 
 // Paths. A failed path search is retried this soon (not every tick: that ran A* every think and
@@ -785,7 +851,7 @@ const BOT_START_NODE_CHECKS		= 6			// nearest few traced
 // closer to its goal and hasn't left a small area for BOT_OSC_SAMPLES seconds is trapped (hopping in
 // a corner, running at a wall); each time escalates: detour, open-space escape, farther detour.
 const BOT_OSC_SAMPLE_INTERVAL	= 1.0
-const BOT_OSC_SAMPLES			= 7
+const BOT_OSC_SAMPLES			= 5
 const BOT_OSC_RADIUS			= 180.0		// every sample within this of their mean...
 const BOT_OSC_MIN_GAIN			= 150.0		// ...and less than this closer to the goal
 const BOT_OSC_NEAR_GOAL			= 400.0		// this close with a clear line to the goal: arrived (waiting, holding a spot), not trapped
@@ -900,6 +966,7 @@ const BOT_PILOT_MAX_GAP			= 450.0
 // usercmd button bits. Movement/jump/sprint are confirmed by R1Delta's vehicle input fallback;
 // the rest follow the Source layout.
 const BOT_IN_ATTACK				= 0x1
+const BOT_IN_ADS				= 0x80000
 const BOT_IN_JUMP				= 0x2
 const BOT_IN_DUCK				= 0x4
 const BOT_IN_RELOAD				= 0x2000
@@ -923,6 +990,8 @@ const BOT_TITAN_CORE_DASH_SCALE	= 0.3	// dash cooldown while the core runs (Dash
 
 // Melee goes through the same script callback code calls on +melee (CodeCallback_OnMeleePressed).
 const BOT_PILOT_MELEE_RANGE		= 90.0	// kick range is 75, more with momentum
+const BOT_PILOT_KICK_REACH		= 115.0	// a kick under way lands on its target up to here (see BotKickLands)
+const BOT_KICK_EXECUTION_TIME	= 4.0	// an execution should be over by then
 const BOT_TITAN_MELEE_RANGE		= 280.0	// TITAN_AIMASSIST_MELEE_ATTACK_RANGE is 300
 const BOT_PILOT_MELEE_RUSH_DIST	= 250.0	// inside this, stop strafing and close in for the kick
 const BOT_TITAN_MELEE_RUSH_DIST	= 450.0
@@ -940,6 +1009,18 @@ const BOT_MELEE_SWING_TIME		= 0.6	// window in which a swing can still connect
 const BOT_MELEE_MAX_MISSES		= 2		// swings in a row that didn't connect before giving up on melee...
 const BOT_MELEE_BLOCK_MIN		= 5.0	// ...for this long, fighting with the gun instead
 const BOT_MELEE_BLOCK_MAX		= 8.0
+// Gun Game (see UpdateMeleeRush): nothing to shoot with, or a launcher in hand against a pilot
+const BOT_GUNLESS_RUSH_DIST		= 1200.0	// no ammo at all (the knife level): run in for the kick from this far
+const BOT_LAUNCHER_RUSH_DIST	= 450.0		// a launcher has one slow rocket: kick from closer in than that
+const BOT_LAUNCHER_MIN_DIST		= 220.0		// no shot at a pilot closer than this...
+const BOT_LAUNCHER_BLAST_MARGIN	= 50.0		// ...or than the blast radius of the weapon in hand plus this (the amped Archer's is 400)...
+const BOT_LAUNCHER_HEIGHT_SCALE	= 0.8		// ...this much of it at one too far above or below to run in and kick
+const BOT_LAUNCHER_RUSH_MARGIN	= 150.0		// the run for the kick starts this far outside of that distance
+const BOT_MGL_CLASS				= "mp_weapon_mgl"	// Grenade Launcher: its blast reaches 250
+const BOT_RUSH_MELEE_BLOCK		= 0.6		// after missed swings, instead of BOT_MELEE_BLOCK_MIN / _MAX
+const BOT_GUNLESS_KNIFE_MIN		= 1.0		// between knife throws with nothing else to use
+const BOT_GUNLESS_KNIFE_MAX		= 2.0
+const BOT_MELEE_LOG_INTERVAL	= 10.0		// Gun Game: a melee the game refuses is logged this often per bot
 const BOT_MELEE_TITAN_CLEARANCE	= 220.0	// on foot: no kick with an enemy titan this close (the kick cone would land on it)
 const BOT_RUSH_TITAN_CLEARANCE	= 400.0	// ...and no rushing in at a pilot when we or it are this close to one
 // Suicide spectres (Frontier Overhaul and stock): a kick sets them off (they blow up on damage) and they
@@ -1402,18 +1483,21 @@ function main()
 		mp_titanweapon_sniper = 10000.0
 		mp_titanweapon_charge_cannon = 10000.0
 	}
-	// ADS button bit: not confirmed for this engine, so it's found in game (see UpdateAds).
-	// Source's IN_ZOOM first, then IN_ATTACK2. null = still probing, 0 = none worked.
-	file.adsCandidates <- [ 0x80000, 0x800 ]
-	file.adsProbeIndex <- 0
-	file.adsProbeFails <- 0
-	file.adsBit <- null
+	// ADS button: Source's IN_ZOOM. (It used to be looked for on every map, and a search that failed left all
+	// bots without sights for the match.)
+	file.adsBit <- BOT_IN_ADS
 	file.nukes <- []			// nuclear ejections going off soon: { pos, team, owner, until }, see BotAI_OnTitanEject
 	file.titanBadSpots <- []	// places titans got stuck for good: { pos, until }, see MarkTitanBadSpot
 	// Titan-sized .ain hull for titan paths, dropped for the map if it hardly ever finds one (see BuildTitanPath).
 	file.titanHull <- BOT_TITAN_HULL_PROBE >= 0 ? BOT_TITAN_HULL_PROBE : null
 	file.titanHullTries <- 0
 	file.titanHullHits <- 0
+	file.evacPrediction <- null	// where the ship will hover: { node, ramp, out }, see GetEvacPrediction
+	file.evacSpots <- null		// waiting spots by the ramp, shared: { ramp, spots }, see GetEvacSpots
+	file.evacRoofClimbs <- []	// climbs onto the roofs launch points are on: { pos, spots }, see GetEvacRoofClimbs
+	file.evacLedges <- null		// ledges to run off for the ship and places to wait: { ramp, spots, waits }, see GetEvacLedges
+	file.evacDownAt <- 0.0		// when the ship came down...
+	file.evacLeft <- false		// ...and whether it has gone (for the log)
 	file.evacBadLaunches <- []	// evac launch points that didn't work out (team-wide), see UpdateEvacLaunch
 	file.pilotBadNodes <- []	// nodes pilots got trapped going for: { pos, until }, see MarkPilotBadNode
 	file.roofSpots <- []		// { pos, base, dir, height, badUntil }, see RoofSpotScanStep
@@ -1457,6 +1541,7 @@ function main()
 	AddDamageCallback( "player", BotAI_OnPlayerDamaged )
 	AddCallback_OnTitanEject( BotAI_OnTitanEject )
 	AddCallback_OnRodeoStarted( BotAI_OnRodeoStarted )
+	AddCallback_OnPlayerKilled( BotAI_LogEvacDeath )
 	if ( BOT_DEBUG_SPAWN_DEATHS )
 		AddCallback_OnPlayerKilled( BotAI_DebugSpawnDeath )
 	thread BotThinkWatchdog()
@@ -1757,6 +1842,9 @@ function BotThink( bot )
 		wpProgressPath = null
 		nextLosCheck = 0.0
 		backtrackUntil = 0.0
+		backtrackFor = null		// the waypoint we last stepped back for, when, and how often this life (for the log)
+		backtrackTime = 0.0
+		backtrackCount = 0
 		wpProgressDist = 0.0
 		wpProgressTime = 0.0
 		prey = null
@@ -1881,6 +1969,12 @@ function BotThink( bot )
 		nextReloadCheck = 0.0
 		reactionTime = 0.5
 		aimErrTarget = null
+		trackTarget = null			// on foot, how fast the aim point is moving across the view (see TrackTarget)
+		trackTime = 0.0
+		trackYaw = 0.0
+		trackPitch = 0.0
+		trackYawRate = 0.0
+		trackPitchRate = 0.0
 		aimErrYaw = 0.0
 		aimErrPitch = 0.0
 		titanPreferredDist = RandomFloat( BOT_TITAN_RANGE_MIN, BOT_TITAN_RANGE_MAX )
@@ -1932,6 +2026,9 @@ function BotThink( bot )
 		meleeMisses = 0
 		swatting = false
 		meleeBlockedUntil = 0.0
+		gunless = false			// Gun Game: no ammo in any weapon (see UpdateMeleeRush)
+		meleeRushDist = 0.0		// ...and how far out to run in for the kick (0: the usual)
+		nextMeleeLog = 0.0
 		nextDashTime = 0.0
 		usingAntiTitan = false
 		nextWeaponSwitchTime = 0.0
@@ -1958,6 +2055,12 @@ function BotThink( bot )
 		evacGroundReach = true	// ...whether it can be boarded from the ground...
 		evacFails = 0			// ...jumps that landed back on the ground...
 		evacJumped = false		// ...a boarding jump is in the air
+		evacViaRoof = false		// evac: climbing up by a roof spot to get to the launch point (see GetEvacLaunchStage)
+		evacClimbAhead = false	// evac: the route goes up a wall right ahead (see UpdateEvacClimbAhead)
+		evacHolding = false		// evac: at our spot, waiting for the ship
+		evacAboard = false		// ...got on (logged)
+		evacBestHead = null		// ...the closest the head came to the ramp point on this jump
+		evacRunupDone = false	// ...backed off for a run-up already, for this jump
 		evacLaunch = null		// launch point for a high ramp: { pos, roof, fails, reached, until }
 		nextEvacLaunchSearch = 0.0
 		evacRunupUntil = 0.0	// backing off for a run-up until then...
@@ -2038,8 +2141,17 @@ function BotThink( bot )
 		cpNextInsideLog = 0.0
 		pathRetryAt = 0.0		// no new path search before this once the path ran out (or none was found)...
 		pathFailCount = 0		// ...searches in a row that found nothing
+		leadAim = null			// this tick's lead, for UpdateLeadLearning...
+		leadLast = null			// ...the last tick's aim, clip and target...
+		leadShots = []			// ...and the shots still in the air
+		pathShort = false		// the path ends at the nearest place to the goal walking gets to (see GetReachableGoal)...
+		pathShortSince = 0.0	// ...and we've been at that end since then
+		walkable = false		// see IsOnWalkableGround
+		nextWalkableCheck = 0.0
 		evacApproach = null		// evac: outdoor node to board from, { anchor, pos }, see GetEvacApproach...
 		evacApproachRetry = 0.0
+		evacWait = null			// evac: no way to the ramp known, wait here meanwhile, see GetEvacWaitPos
+		nextEvacWaitSearch = 0.0
 		evacApproachFailed = []	// ...nodes we couldn't find a path to a moment ago: { pos, until }
 		evacRampVisible = false	// ramp in sight from out in the open (see UpdateEvacApproach)...
 		nextEvacLosCheck = 0.0
@@ -2074,6 +2186,7 @@ function BotThink( bot )
 		routeStageUntil = 0.0	// this stage gives up then (back to the ground route)
 		routeClimbSince = 0.0	// at the foot of the climb since (consecutive ticks only)
 		routeRoofsSince = 0.0	// up on the roofs since
+		routeRoofsZ = 0.0		// ...and how high up that was
 		routeLastUsed = -999.0	// last tick GetRouteGoal ran (a gap = the route is stale)
 		routeNoHopSince = 0.0	// on the roof run: at an edge with no landing since (0 = not)
 		routeFallbackUntil = 0.0	// a high route just failed: no new one (nor casual climbs) until then
@@ -2091,7 +2204,7 @@ function BotThink( bot )
 		introHoldUntil = 0.0	// ...and still standing until then (see UpdateCinematicHold)
 		introLookYaw = null		// ...looking around meanwhile: towards this yaw...
 		introNextLook = 0.0		// ...a new one then
-		retreatSpot = null		// { pos, threat, time }: cover found while deciding to back off (see FindRetreatSpot)
+		retreatSpot = null		// { pos, threat, time, exposed }: cover found while deciding to back off (see FindRetreatSpot)
 		tacticDecisions = {}	// press / back off decisions being held: kind -> { back, target, until } (see DecideRetreat)
 		tacticPending = null	// ability just pressed for a tactic: { at, kind, topic, option, enemy } (see ConfirmTactic)
 		npcThreat = null		// enemy NPCs that are more than fodder: { danger, ent, pos } (see GetNPCThreat)...
@@ -2183,6 +2296,12 @@ function BotThinkTick( bot, brain )
 		BotTestLog( bot.GetPlayerName() + " execution over, alive " + IsAlive( bot ) + ", invulnerable " + bot.IsInvulnerable() )
 	}
 
+	local executing = false
+	try { executing = BotUpdateExecuting( bot, brain ) }
+	catch ( e ) { BotReportError( bot, "BotUpdateExecuting", e ) }
+	if ( executing )
+		return
+
 	try { UpdateBoundsWatchdog( bot, brain ) }
 	catch ( e ) { BotReportError( bot, "UpdateBoundsWatchdog", e ) }
 
@@ -2193,7 +2312,14 @@ function BotThinkTick( bot, brain )
 
 	// Epilogue: aboard the evac dropship there's nothing left to do.
 	if ( IsBotOnEvacDropship( bot ) )
+	{
+		if ( !brain.evacAboard )
+		{
+			brain.evacAboard = true
+			printt( "BotAI:", bot.GetPlayerName(), "is aboard the evac ship,", format( "%.1f s after it came down,", Time() - file.evacDownAt ), brain.evacFails, "misses" )
+		}
 		return
+	}
 	brain.evac = null
 	try { brain.evac = GetEvacGoal( bot ) }
 	catch ( e ) { BotReportError( bot, "GetEvacGoal", e ) }
@@ -2349,7 +2475,7 @@ function BotThinkTick( bot, brain )
 	local stalking = false
 	try { stalking = !isTitan && IsCloakStalking( bot, brain, hasVisibleTarget ) }
 	catch ( e ) { BotReportError( bot, "IsCloakStalking", e ); brain.stalkUntil = 0.0 }
-	local disengaged = stalking || repositioning || ( plan != null && plan.disengage ) || brain.evac != null
+	local disengaged = stalking || repositioning || ( plan != null && plan.disengage ) || ( brain.evac != null && !( IsEvacHolding( brain ) && brain.evacLaunch == null ) )
 	local embarking = plan != null && plan.action == "embark"
 	local holdFire = stalking || ( plan != null && plan.holdFire )
 	local canShoot = hasVisibleTarget && !holdFire
@@ -2439,6 +2565,8 @@ function BotThinkTick( bot, brain )
 	// On foot: anti-titan weapon out against titans, primary against everything else.
 	try { UpdateWeaponChoice( bot, brain, isTitan ) }
 	catch ( e ) { BotReportError( bot, "UpdateWeaponChoice", e ) }
+	try { UpdateMeleeRush( bot, brain, isTitan, targetIsTitan ) }
+	catch ( e ) { BotReportError( bot, "UpdateMeleeRush", e ); brain.gunless = false; brain.meleeRushDist = 0.0 }
 
 	try { UpdateUnderFire( bot, brain ) }
 	catch ( e ) { BotReportError( bot, "UpdateUnderFire", e ) }
@@ -2453,6 +2581,9 @@ function BotThinkTick( bot, brain )
 	}
 	else
 		engageDist = targetIsTitan ? BOT_PILOT_AT_ENGAGE_DIST : GetPilotEngageDist( bot )
+	// Nothing to shoot with: keep travelling up to where the run for the kick starts.
+	if ( brain.gunless )
+		engageDist = min( engageDist, brain.meleeRushDist )
 	// While repositioning the bot keeps moving along its route, shooting on the way.
 	// Already fighting: the fight goes on a bit farther out, and through a short loss of sight
 	// (shooting still needs the target in sight, see canShoot).
@@ -2478,7 +2609,7 @@ function BotThinkTick( bot, brain )
 			&& ( !isTitan || TitanMeleeAllowed( brain, brain.target ) )
 			&& ( isTitan || ( !IsNearEnemyTitan( brain, origin, BOT_RUSH_TITAN_CLEARANCE )
 				&& !IsNearEnemyTitan( brain, brain.target.GetOrigin(), BOT_RUSH_TITAN_CLEARANCE ) ) )
-		if ( canRush && targetDist < ( isTitan ? BOT_TITAN_MELEE_RUSH_DIST : BOT_PILOT_MELEE_RUSH_DIST ) )
+		if ( canRush && targetDist < ( isTitan ? BOT_TITAN_MELEE_RUSH_DIST : max( BOT_PILOT_MELEE_RUSH_DIST, brain.meleeRushDist ) ) )
 		{
 			// Close enough to finish it hand to hand: run straight at the target.
 			local relative = MoveDirRelativeToView( brain.target.GetOrigin() - origin, brain.yaw )
@@ -2765,6 +2896,8 @@ function BotThinkTick( bot, brain )
 			AimAt( brain, origin, origin + brain.windowExitDir * 200.0, false )
 		else if ( !isTitan && brain.roofHop != null )
 			AimAt( brain, origin, brain.roofHop.land, false )	// roof hop: facing the landing, run-up included (no turning round)
+		else if ( moveDir != null && !isTitan )
+			AimAlongPath( brain, moveDir )
 		else if ( moveDir != null )
 			AimAt( brain, origin, origin + moveDir, false )
 	}
@@ -2805,7 +2938,7 @@ function BotThinkTick( bot, brain )
 
 	// (No sights on the evac run: aiming down them would stop the sprint.)
 	try { buttons = buttons | UpdateAds( bot, brain, isTitan, canShoot && !evacRun ) }
-	catch ( e ) { BotReportError( bot, "UpdateAds", e ); brain.wantAds = false; file.adsBit = 0 }
+	catch ( e ) { BotReportError( bot, "UpdateAds", e ); brain.wantAds = false }
 
 	// Hiding behind cover: duck.
 	if ( plan != null && plan.crouch )
@@ -2983,6 +3116,9 @@ function BotThinkTick( bot, brain )
 			+ " p=" + brain.pathIndex + "/" + brain.path.len() + " wp=" + wp + " pf=" + brain.pathFailCount
 			+ " in=" + format( "%.1f,%.1f", preVoidForward.tofloat(), preVoidSide.tofloat() ) + "\n" + flags
 	}
+
+	try { UpdateLeadLearning( bot, brain, ( buttons & BOT_IN_ATTACK ) != 0 ) }
+	catch ( e ) { BotReportError( bot, "UpdateLeadLearning", e ); brain.leadLast = null; brain.leadShots = [] }
 
 	try
 	{
@@ -4558,16 +4694,111 @@ function GetEvacGoal( bot )
 		return null
 
 	local nodePos = level.evacNode.GetOrigin()
+	local predicted = GetEvacPrediction( level.evacNode )
+	local ramp = predicted != null ? predicted.ramp : null
+	local leaving = false
+	try { leaving = Flag( "EvacShipLeave" ) }
+	catch ( e ) {}
 	if ( IsAlive( ship ) && "trigger" in ship.s && IsValid( ship.s.trigger ) )
 	{
-		local ramp = ship.s.trigger.GetOrigin()
-		if ( Distance( ramp, nodePos ) < BOT_EVAC_SHIP_NEAR_NODE )
-			return { pos = ramp, board = true }
+		local shipRamp = ship.s.trigger.GetOrigin()
+		// Still flying in: its ramp passes all over the place, so only once it's (almost) where it
+		// will hover. The end of its way in settles it if the prediction was off.
+		local arrived = false
+		try { arrived = Flag( "EvacShipArrive" ) }
+		catch ( e ) {}
+		local down = Distance( shipRamp, nodePos ) < BOT_EVAC_SHIP_NEAR_NODE
+		if ( leaving && Distance( shipRamp, ramp != null ? ramp : nodePos ) > BOT_EVAC_SHIP_GONE_DIST )
+			down = false
+		else if ( down && !arrived && ramp != null )
+			down = Distance( shipRamp, ramp ) < BOT_EVAC_SHIP_DOWN_DIST
+		if ( down )
+		{
+			if ( file.evacDownAt == 0.0 )
+			{
+				file.evacDownAt = Time()
+				printt( "BotAI: evac ship down, ramp", shipRamp, ramp != null ? "predicted " + Distance( shipRamp, ramp ).tointeger() + " off" : "(not predicted)" )
+			}
+			return { pos = shipRamp, board = true, ramp = shipRamp }
+		}
 	}
 	// The ship has taken off (its ramp is away from the point): too late to get on.
-	try { if ( Flag( "EvacShipLeave" ) ) return null }
-	catch ( e ) {}
-	return { pos = nodePos, board = false }
+	if ( leaving )
+	{
+		if ( !file.evacLeft )
+		{
+			file.evacLeft = true
+			LogEvacResult()
+		}
+		return null
+	}
+	return { pos = nodePos, board = false, ramp = ramp }
+}
+
+// Where the ship's ramp will be while it waits, known from the start of the evac: the ship plays its
+// hover animation at the evac point (EvacShipInit), so the same animation on a hidden model there
+// gives the ramp. { node, ramp, out } (out = flat direction the ramp sticks out of the ship, or
+// null), or null if it can't be told (then the bots wait at the evac point itself, as before).
+function GetEvacPrediction( node )
+{
+	if ( file.evacPrediction == null || file.evacPrediction.node != node )
+	{
+		file.evacPrediction = { node = node, ramp = null, out = null }
+		local dummy = null
+		try
+		{
+			local anim = "cd_dropship_rescue_side_idle"
+			if ( "animPackage" in node.s && node.s.animPackage )
+				anim = node.s.animPackage.idleAnim
+			dummy = CreatePropDynamic( CROW_MODEL, node.GetOrigin(), Vector( 0, node.GetAngles().y, 0 ) )
+			dummy.Hide()
+			local ramp = dummy.Anim_GetAttachmentAtTime( anim, "RampAttachD", 0.0 ).position + Vector( 0, 0, BOT_EVAC_RAMP_UP )
+			local body = dummy.Anim_GetAttachmentAtTime( anim, "ORIGIN", 0.0 ).position
+			if ( Distance( ramp, node.GetOrigin() ) < BOT_EVAC_SHIP_NEAR_NODE )
+			{
+				file.evacPrediction.ramp = ramp
+				local out = Normalize2D( ramp - body )
+				if ( Length2D( out ) > 0.5 )
+					file.evacPrediction.out = out
+			}
+			printt( "BotAI: evac at", node.GetOrigin(), "- the ramp should be at", ramp, "ship at", body )
+		}
+		catch ( e ) { printt( "BotAI: can't tell where the evac ramp will be:", e ) }
+		if ( IsValid( dummy ) )
+			dummy.Destroy()
+	}
+	return file.evacPrediction.ramp != null ? file.evacPrediction : null
+}
+
+// At our spot by the ramp (or on our launch point) with the ship not down yet.
+function IsEvacHolding( brain )
+{
+	return brain.evac != null && "hold" in brain.evac && brain.evac.hold
+}
+
+// How the evac went for the bots, once, as the ship leaves.
+function LogEvacResult()
+{
+	local aboard = 0
+	local left = 0
+	foreach ( bot, brain in file.brains )
+	{
+		if ( !IsValid( bot ) || !IsAlive( bot ) || bot.GetTeam() != level.evacTeam )
+			continue
+		if ( IsBotOnEvacDropship( bot ) )
+		{
+			aboard++
+			continue
+		}
+		left++
+		local text = "BotAI: " + bot.GetPlayerName() + " missed the evac:" + ( bot.IsTitan() ? " in a titan," : "" ) + " " + brain.evacFails + " missed jumps"
+		if ( brain.evacRamp != null )
+			text += format( ", %.0f from the ramp, %.0f below it", Length2D( brain.evacRamp - bot.GetOrigin() ), brain.evacRamp.z - bot.GetOrigin().z )
+		text += brain.evacLaunch != null ? ", launch point" + ( brain.evacLaunch.reached ? " reached" : " not reached" )
+			: ( brain.evacApproach != null ? ", had an approach node" : ", no approach node" )
+		printt( text )
+	}
+	printt( "BotAI: evac ship leaving:", aboard, "bots aboard,", left, "left behind" )
 }
 
 // The evac just started for us: drop whatever the bot was in the middle of (a retreat, cover,
@@ -4612,8 +4843,12 @@ function BotStartEvac( bot, brain )
 	if ( BOT_UTILITY_ROUTES )
 		ClearRoute( brain )		// (a high route's climb shouldn't hold the roof spot through the evac)
 	brain.evacApproach = null
-	brain.evacApproachRetry = 0.0
+	brain.evacApproachRetry = Time() + RandomFloat( 0.0, 0.5 )	// (not every bot searching on the same tick)
 	brain.evacApproachFailed = []
+	brain.evacHolding = false
+	brain.evacViaRoof = false
+	brain.roofStageSpot = null
+	brain.evacAboard = false
 	brain.evacRampVisible = false
 	brain.evacBoardSince = 0.0
 	brain.evacBoardBlockedUntil = 0.0
@@ -4759,7 +4994,8 @@ function UpdateEvacDisembark( bot, brain )
 // don't work out are dropped for the whole team.
 function UpdateEvacLaunch( bot, brain, isTitan )
 {
-	if ( brain.evac == null || !brain.evac.board || isTitan )
+	brain.evacViaRoof = false
+	if ( brain.evac == null || brain.evac.ramp == null || isTitan )
 	{
 		brain.evacRamp = null
 		brain.evacLaunch = null
@@ -4771,15 +5007,20 @@ function UpdateEvacLaunch( bot, brain, isTitan )
 	}
 
 	local now = Time()
-	local ramp = brain.evac.pos
-	// New ramp (or the ship still settling): judge it again.
+	local board = brain.evac.board	// (false: the ship is on its way, `ramp` is where its ramp will be)
+	local ramp = brain.evac.ramp
+	// New ramp (or not quite where it was expected): judge it again.
 	if ( brain.evacRamp == null || Distance( ramp, brain.evacRamp ) > BOT_EVAC_RAMP_MOVED )
 	{
 		brain.evacRamp = ramp
 		brain.evacLaunch = null
 		brain.evacFails = 0
 		brain.nextEvacLaunchSearch = 0.0
-		brain.evacGroundReach = IsEvacRampReachableFromGround( bot, ramp )
+		brain.evacWait = null
+		brain.nextEvacWaitSearch = 0.0
+		// Somewhere next to it on the graph to jump from is what counts. (The height of the ground
+		// under our own feet said "too high" to every bot still on its way from a lower street.)
+		brain.evacGroundReach = GetEvacSpots( bot, ramp ).len() > 0 || IsEvacRampReachableFromGround( bot, ramp )
 		if ( !brain.evacGroundReach )
 			printt( "BotAI:", bot.GetPlayerName(), "evac ramp is too high to reach from the ground, looking for a launch point" )
 	}
@@ -4796,15 +5037,27 @@ function UpdateEvacLaunch( bot, brain, isTitan )
 	}
 	if ( launch == null )
 	{
-		if ( now < brain.nextEvacLaunchSearch )
-			return
-		brain.nextEvacLaunchSearch = now + BOT_EVAC_LAUNCH_SEARCH_RETRY
-		launch = FindEvacLaunchPoint( bot, ramp )
-		brain.evacLaunch = launch
-		// Nothing found: keep trying run-ups from the ground until the next search.
+		if ( now >= brain.nextEvacLaunchSearch )
+		{
+			brain.nextEvacLaunchSearch = now + BOT_EVAC_LAUNCH_SEARCH_RETRY
+			launch = FindEvacLaunchPoint( bot, ramp )
+			brain.evacLaunch = launch
+		}
+		// Nothing found: keep trying run-ups from the ground until the next search. With the ramp out
+		// of reach from there, wait at the nearest place level with it instead: heading for the evac
+		// point itself, up in the air, took bots off the edge.
 		if ( launch == null )
+		{
+			if ( !brain.evacGroundReach )
+			{
+				local waitPos = GetEvacWaitPos( bot, brain, ramp )
+				if ( waitPos != null )
+					brain.evac = { pos = waitPos, board = false, approach = true, ramp = ramp, hold = Distance( waitPos, bot.GetOrigin() ) < BOT_EVAC_HOLD_LEASH }
+			}
 			return
-		printt( "BotAI:", bot.GetPlayerName(), "heading for an evac launch point", launch.roof ? "(roof)" : "(node)",
+		}
+		printt( "BotAI:", bot.GetPlayerName(), "heading for an evac launch point", launch.ledge ? "(ledge)" : ( launch.roof ? "(roof)" : "(node)" ),
+			Length2D( ramp - launch.pos ).tointeger(), "from the ramp,",
 			( ramp.z - launch.pos.z ).tointeger(), "below the ramp" )
 	}
 
@@ -4812,13 +5065,16 @@ function UpdateEvacLaunch( bot, brain, isTitan )
 	local launchFlat = Length2D( launch.pos - origin )
 	// Still far off (the search runs as soon as the ship is down, wherever we are): the time to get
 	// up there only starts counting close by, or a far bot would drop a good spot for the whole team.
-	if ( !launch.reached && launchFlat > BOT_EVAC_LAUNCH_TIMER_DIST )
+	// (Nor while there is still time to try another way up, before the ship comes.)
+	if ( !launch.reached && ( launchFlat > BOT_EVAC_LAUNCH_TIMER_DIST || ( !board && launch.via != null ) ) )
 		launch.until = now + BOT_EVAC_LAUNCH_REACH_TIME
+	else if ( board && !launch.reached )
+		launch.until = min( launch.until, now + BOT_EVAC_LAUNCH_REACH_SHIP )
 	// (A real floor: IsOnGround is true on a wallrun too, and a wallrun below the launch point on the
 	// way to the ramp isn't a landing.)
 	if ( IsBotOnFloor( bot ) )
 	{
-		if ( !launch.reached && launchFlat < BOT_EVAC_LAUNCH_REACHED && fabs( launch.pos.z - origin.z ) < 48.0 )
+		if ( !launch.reached && launchFlat < ( launch.ledge ? BOT_EVAC_LEDGE_REACHED : BOT_EVAC_LAUNCH_REACHED ) && fabs( launch.pos.z - origin.z ) < 48.0 )
 		{
 			launch.reached = true
 		}
@@ -4841,8 +5097,170 @@ function UpdateEvacLaunch( bot, brain, isTitan )
 	{
 		// (A jump marked before we were up here isn't a miss from this launch point.)
 		brain.evacJumped = false
-		brain.evac = { pos = launch.pos, board = false, climb = true }
+		local stage = GetEvacLaunchStage( bot, brain, launch )
+		brain.evac = { pos = stage, board = false, ramp = ramp }
+		// (On the way to the foot of a climb no other walls are climbed.)
+		if ( launch.via == null || Distance( stage, launch.via.base ) > 1.0 )
+			brain.evac.climb <- true
 	}
+	// Up there with the ship still on its way: wait for it here.
+	else if ( !board )
+		brain.evac = { pos = launch.pos, board = false, ramp = ramp, hold = launchFlat < ( launch.ledge ? BOT_EVAC_LEDGE_REACHED + 16.0 : BOT_EVAC_HOLD_DIST ) }
+}
+
+// Where to head for a launch point right now. If the graph has a route up there, straight for it (see
+// EvacFindPath). Most roofs aren't on the graph: then up a wall that can be climbed onto that roof,
+// or one next to it, foot first (GetRoofSpotStage), and across the roofs from there.
+function GetEvacLaunchStage( bot, brain, launch )
+{
+	local origin = bot.GetOrigin()
+	// A ledge: to its graph node first (the edge itself can be closer to a node down below), then
+	// across the floor from there.
+	if ( launch.ledge )
+	{
+		local onLevel = fabs( origin.z - launch.pos.z ) < 96.0
+			&& Distance2D( origin, launch.pos ) < Distance2D( launch.node, launch.pos ) + 100.0
+		return onLevel ? launch.pos : launch.node
+	}
+	if ( origin.z > launch.pos.z - BOT_EVAC_ROOF_BELOW )
+		return launch.pos
+	local now = Time()
+	// That way up didn't work out: the next one.
+	if ( launch.via != null && now < launch.via.badUntil )
+	{
+		launch.via = null
+		launch.viaNext = 0.0
+	}
+	if ( launch.direct == null )
+		launch.direct = HasEvacRouteTo( bot, launch.pos )
+	if ( launch.via == null && !launch.direct && now >= launch.viaNext )
+	{
+		launch.viaNext = now + 1.0
+		launch.via = FindEvacRoofSpot( bot, launch.pos )
+		if ( launch.via != null )
+			printt( "BotAI:", bot.GetPlayerName(), "getting up to the evac roof by a wall", launch.via.height.tointeger(), "high at", launch.via.base, "-",
+				Distance2D( launch.via.pos, launch.pos ).tointeger(), "from the launch point" )
+		else
+			printt( "BotAI:", bot.GetPlayerName(), "no way up to the evac launch point found" )
+	}
+	if ( launch.via == null || origin.z > launch.via.pos.z - 48.0 )
+		return launch.pos
+	brain.evacViaRoof = true
+	return GetRoofSpotStage( bot, brain, launch.via )
+}
+
+// The ways up onto the roof pos is on, found from the roof itself: out from pos to its edge in every
+// direction, and down from there to what's below, if a climb from that gets up here. (The spots of
+// RoofSpotScanStep start from the street only; the way up is often from a platform or a lower roof.)
+// Kept per roof. Same entries as file.roofSpots.
+function GetEvacRoofClimbs( bot, pos )
+{
+	foreach ( known in file.evacRoofClimbs )
+	{
+		if ( Distance( known.pos, pos ) < 64.0 )
+			return known.spots
+	}
+	local spots = []
+	file.evacRoofClimbs.append( { pos = pos, spots = spots } )
+	for ( local i = 0; i < BOT_EVAC_EDGE_DIRS; i++ )
+	{
+		local yaw = 2.0 * PI * i / BOT_EVAC_EDGE_DIRS
+		local dir = Vector( cos( yaw ), sin( yaw ), 0 )
+		local floor = pos
+		local edge = 0.0
+		for ( local dist = BOT_EVAC_EDGE_STEP; dist <= BOT_EVAC_EDGE_MAX; dist += BOT_EVAC_EDGE_STEP )
+		{
+			local top = Vector( pos.x + dir.x * dist, pos.y + dir.y * dist, floor.z + 64.0 )
+			local down = TraceLine( top, top - Vector( 0, 0, 112.0 ), bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+			if ( down.startSolid )
+				break			// (a wall up here: no edge this way)
+			if ( down.fraction >= 1.0 )
+			{
+				edge = dist
+				break
+			}
+			floor = down.endPos
+		}
+		if ( edge == 0.0 )
+			continue
+		// What's below, past the edge.
+		local out = Vector( pos.x + dir.x * ( edge + BOT_EVAC_EDGE_OUT ), pos.y + dir.y * ( edge + BOT_EVAC_EDGE_OUT ), floor.z + 40.0 )
+		local below = TraceLine( out, out - Vector( 0, 0, BOT_CLIMB_REACH + 40.0 ), bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+		if ( below.startSolid || below.fraction >= 1.0 || below.surfaceNormal.z < 0.7 )
+			continue
+		local base = below.endPos
+		local height = floor.z - base.z
+		if ( height < BOT_CLIMB_MIN_HEIGHT || height > BOT_CLIMB_REACH )
+			continue
+		// A wall to go up, not open air under an overhanging roof.
+		local chest = base + Vector( 0, 0, 40 )
+		if ( HasClearLine( bot, chest, chest - dir * 200.0 ) )
+			continue
+		local inset = max( edge - 100.0, 0.0 )
+		spots.append( { pos = Vector( pos.x + dir.x * inset, pos.y + dir.y * inset, floor.z ), base = base, dir = dir * -1.0, height = height, badUntil = 0.0 } )
+	}
+	printt( "BotAI:", spots.len(), "climbs onto the evac roof at", pos )
+	return spots
+}
+
+// Does a route on the graph end at pos itself (not on the street under it)?
+function HasEvacRouteTo( bot, pos )
+{
+	local start = FindVisibleStartNode( bot, bot.GetOrigin() )
+	if ( start == null )
+		start = bot.GetOrigin()
+	local flat = EvacFindPath( start, pos )
+	local count = flat.len()
+	if ( count < 3 )
+		return false
+	local end = Vector( flat[ count - 3 ], flat[ count - 2 ], flat[ count - 1 ] )
+	return Distance2D( end, pos ) < 300.0 && fabs( end.z - pos.z ) < BOT_EVAC_ROOF_BELOW
+}
+
+// The best climb onto the roof pos is on (see GetEvacRoofClimbs), or onto one a hop away from it (see
+// RoofSpotScanStep), with a route to its foot, or null.
+function FindEvacRoofSpot( bot, pos )
+{
+	local now = Time()
+	local origin = bot.GetOrigin()
+	local candidates = []	// { spot, cost }
+	foreach ( spot in GetEvacRoofClimbs( bot, pos ) )
+	{
+		// (Up to BOT_CLIMB_MAX_HEIGHT it's a plain jump, over that a wallrun: less sure.)
+		if ( now >= spot.badUntil )
+			candidates.append( { spot = spot, cost = Distance2D( spot.pos, pos ) + Distance2D( spot.base, origin ) * 0.5
+				+ spot.height * 2.0 + ( spot.height > BOT_CLIMB_MAX_HEIGHT ? 300.0 : 0.0 ) } )
+	}
+	foreach ( spot in file.roofSpots )
+	{
+		if ( now < spot.badUntil )
+			continue
+		local up = pos.z - spot.pos.z
+		if ( up > BOT_EVAC_ROOF_BELOW || -up > BOT_EVAC_ROOF_ABOVE )
+			continue
+		local flat = Distance2D( spot.pos, pos )
+		if ( flat > BOT_EVAC_ROOF_FLAT )
+			continue
+		local cost = flat * 2.0 + Distance2D( spot.base, origin ) * 0.5 + spot.height * 2.0 + 300.0
+		if ( !HasClearLine( bot, spot.pos + Vector( 0, 0, 72 ), pos + Vector( 0, 0, 72 ) ) )
+			cost += 600.0
+		candidates.append( { spot = spot, cost = cost } )
+	}
+	for ( local check = 0; check < BOT_EVAC_VIA_CHECKS && candidates.len() > 0; check++ )
+	{
+		local bestIndex = 0
+		for ( local i = 1; i < candidates.len(); i++ )
+		{
+			if ( candidates[ i ].cost < candidates[ bestIndex ].cost )
+				bestIndex = i
+		}
+		local spot = candidates[ bestIndex ].spot
+		candidates.remove( bestIndex )
+		if ( HasEvacRouteTo( bot, spot.base ) )
+			return spot
+		spot.badUntil = now + 15.0		// (no route to its foot: the others first)
+	}
+	return null
 }
 
 // Boarding from the ground only starts with the ramp in sight from out in the open: a bot inside a
@@ -4863,20 +5281,21 @@ function UpdateEvacApproach( bot, brain, isTitan )
 		return
 	if ( brain.evacLaunch != null )
 		return
-	// Ship not down yet: the evac point itself is where to wait.
-	if ( !brain.evac.board )
-	{
+	// Ship not down yet: wait at a spot to board from, next to where its ramp will be, so that all
+	// that's left when it comes is the jump. Not knowing where that is, at the evac point itself.
+	local board = brain.evac.board
+	if ( !board )
 		brain.evacRampVisible = false
+	if ( brain.evac.ramp == null )
 		return
-	}
 
 	local now = Time()
 	local origin = bot.GetOrigin()
-	local anchor = brain.evac.pos
+	local anchor = brain.evac.ramp
 	// (Not judged again during a boarding run: a few steps off the approach node the line can be
 	// cut, and that sent the bot back to the node and on again, forever. A run that doesn't get
 	// on is ended by the watchdog in BotEvacBoardTick.)
-	if ( now >= brain.nextEvacLosCheck && brain.evacBoardSince == 0.0 )
+	if ( board && now >= brain.nextEvacLosCheck && brain.evacBoardSince == 0.0 )
 	{
 		brain.nextEvacLosCheck = now + BOT_EVAC_LOS_INTERVAL
 		local eye = bot.EyePosition()
@@ -4894,13 +5313,65 @@ function UpdateEvacApproach( bot, brain, isTitan )
 	local approachPos = GetEvacApproach( bot, brain, anchor )
 	if ( approachPos == null )
 		return		// none: on to the ramp the usual way (boarding still waits for it to be in sight)
-	brain.evac = { pos = approachPos, board = false, approach = true }
+	brain.evac = { pos = approachPos, board = false, approach = true, ramp = anchor, hold = false }
+	if ( board )
+	{
+		brain.evacHolding = false
+		return
+	}
+	local spotDist = Length2D( approachPos - origin )
+	brain.evacHolding = fabs( approachPos.z - origin.z ) < 96.0 && spotDist < ( brain.evacHolding ? BOT_EVAC_HOLD_LEASH : BOT_EVAC_HOLD_DIST )
+	brain.evac.hold = brain.evacHolding
 }
 
-// Outdoor node next to the ramp to board from: within BOT_EVAC_APPROACH_MAX_FLAT of it, low enough
-// under it to board from the ground, not under a roof, with a clear line from head height to the
-// ramp, and one we can find a path to. Nearest to the ramp, on its open side, first. The one found is kept for this
-// ramp (until it's marked bad, see BotEscalateTrap); the search is throttled. Position or null.
+// Graph nodes next to the ramp to jump for it from: within BOT_EVAC_APPROACH_MAX_FLAT of it, low
+// enough under it for a jump + double jump, not under a roof, with a clear line from head height to
+// the ramp. Looked for once per ramp, for every bot. [ { pos, score } ]
+function GetEvacSpots( bot, ramp )
+{
+	if ( file.evacSpots != null && Distance( file.evacSpots.ramp, ramp ) < BOT_EVAC_RAMP_MOVED )
+		return file.evacSpots.spots
+	local spots = []
+	file.evacSpots = { ramp = ramp, spots = spots }
+	local nav = GetNavCache()
+	// Nodes on the ship's open (ramp) side score higher: a run-up from behind ends against the hull.
+	// (A bonus, not a filter: the open side can be a wall or a drop on some maps.)
+	local out = GetEvacRampOut( ramp )
+	for ( local dx = -1; dx <= 1; dx++ )
+	{
+		for ( local dy = -1; dy <= 1; dy++ )
+		{
+			local key = NavCellKey( ramp.x + dx * BOT_NAV_CELL, ramp.y + dy * BOT_NAV_CELL )
+			if ( !( key in nav.cells ) )
+				continue
+			foreach ( index in nav.cells[ key ] )
+			{
+				local pos = nav.positions[ index ]
+				local flat = Length2D( ramp - pos )
+				if ( flat < BOT_EVAC_APPROACH_MIN_FLAT || flat > BOT_EVAC_APPROACH_MAX_FLAT )
+					continue
+				// (Head-relative: what a jump + double jump from standing there can reach.)
+				local rise = ramp.z - ( pos.z + BOT_EVAC_HEAD_HEIGHT )
+				if ( rise > BOT_EVAC_HEAD_REACH )
+					continue
+				if ( IsNodeIndoor( nav, index ) || !HasClearLine( bot, pos + Vector( 0, 0, BOT_EVAC_HEAD_HEIGHT ), ramp ) )
+					continue
+				local score = -flat - fabs( rise ) * 0.5
+				if ( flat < BOT_EVAC_UNDER_FLAT )
+					score -= BOT_EVAC_UNDER_COST
+				if ( out != null )
+					score += Normalize2D( pos - ramp ).Dot( out ) * BOT_EVAC_APPROACH_SIDE_BONUS
+				spots.append( { pos = pos, score = score } )
+			}
+		}
+	}
+	printt( "BotAI:", spots.len(), "spots to board the evac ship from the ground" )
+	return spots
+}
+
+// Our spot next to the ramp to board from (see GetEvacSpots): one we can find a path to, with fewer
+// teammates already waiting there. The one found is kept for this ramp (until it's marked bad, see
+// BotEscalateTrap); the search is throttled. Position or null.
 function GetEvacApproach( bot, brain, anchor )
 {
 	local cached = brain.evacApproach
@@ -4919,50 +5390,47 @@ function GetEvacApproach( bot, brain, anchor )
 			brain.evacApproachFailed.remove( i )
 	}
 
-	local nav = GetNavCache()
-	local candidates = []	// { index, pos, score }
-	// Nodes on the ship's open (ramp) side score higher: a run-up from behind ends against the hull.
-	// (A bonus, not a filter: the open side can be a wall or a drop on some maps.)
-	local out = GetEvacRampOut( anchor )
-	for ( local dx = -1; dx <= 1; dx++ )
+	// Spots teammates already took.
+	local taken = []
+	foreach ( other, otherBrain in file.brains )
 	{
-		for ( local dy = -1; dy <= 1; dy++ )
+		if ( other != bot && IsValid( other ) && IsAlive( other ) && other.GetTeam() == bot.GetTeam()
+			&& otherBrain.evacApproach != null && otherBrain.evacApproach.pos != null )
+			taken.append( otherBrain.evacApproach.pos )
+	}
+	local candidates = []	// { pos, score }
+	local unreachable = 0
+	foreach ( spot in GetEvacSpots( bot, anchor ) )
+	{
+		if ( IsPilotBadNode( spot.pos ) || IsBadEvacLaunch( spot.pos ) )
+			continue
+		local failed = false
+		foreach ( bad in brain.evacApproachFailed )
 		{
-			local key = NavCellKey( anchor.x + dx * BOT_NAV_CELL, anchor.y + dy * BOT_NAV_CELL )
-			if ( !( key in nav.cells ) )
-				continue
-			foreach ( index in nav.cells[ key ] )
+			if ( Distance( bad.pos, spot.pos ) < 1.0 )
 			{
-				local pos = nav.positions[ index ]
-				local flat = Length2D( anchor - pos )
-				if ( flat < BOT_EVAC_APPROACH_MIN_FLAT || flat > BOT_EVAC_APPROACH_MAX_FLAT )
-					continue
-				// (Head-relative: what a jump + double jump from standing there can reach.)
-				local rise = anchor.z - ( pos.z + BOT_EVAC_HEAD_HEIGHT )
-				if ( rise > BOT_EVAC_HEAD_REACH )
-					continue
-				if ( IsPilotBadNode( pos ) || IsBadEvacLaunch( pos ) )
-					continue
-				local failed = false
-				foreach ( spot in brain.evacApproachFailed )
-				{
-					if ( Distance( spot.pos, pos ) < 1.0 )
-					{
-						failed = true
-						break
-					}
-				}
-				if ( failed )
-					continue
-				local score = -flat - fabs( rise ) * 0.5
-				if ( out != null )
-					score += Normalize2D( pos - anchor ).Dot( out ) * BOT_EVAC_APPROACH_SIDE_BONUS
-				candidates.append( { index = index, pos = pos, score = score } )
+				failed = true
+				break
 			}
 		}
+		if ( failed )
+		{
+			unreachable++
+			continue
+		}
+		local score = spot.score
+		foreach ( pos in taken )
+		{
+			if ( Distance( pos, spot.pos ) < BOT_EVAC_CLAIM_RADIUS )
+				score -= BOT_EVAC_CLAIM_COST
+		}
+		candidates.append( { pos = spot.pos, score = score } )
 	}
+	// None of them can be walked to (all up on a roof): a launch point, with climbing, then.
+	if ( candidates.len() == 0 && unreachable > 0 )
+		brain.evacGroundReach = false
 
-	// Best first, only a few traced, and fewer still path-checked.
+	// Best first, only a few path-checked.
 	local start = null
 	local pathChecks = 0
 	for ( local check = 0; check < BOT_EVAC_APPROACH_CHECKS && candidates.len() > 0; check++ )
@@ -4975,10 +5443,6 @@ function GetEvacApproach( bot, brain, anchor )
 		}
 		local spot = candidates[ bestIndex ]
 		candidates.remove( bestIndex )
-		if ( IsNodeIndoor( nav, spot.index ) )
-			continue
-		if ( !HasClearLine( bot, spot.pos + Vector( 0, 0, BOT_EVAC_HEAD_HEIGHT ), anchor ) )
-			continue
 		if ( pathChecks >= BOT_EVAC_APPROACH_PATHS )
 			break
 		pathChecks++
@@ -4988,13 +5452,13 @@ function GetEvacApproach( bot, brain, anchor )
 			if ( start == null )
 				start = bot.GetOrigin()
 		}
-		if ( PilotFindPath( start, spot.pos ).len() < 3 )
+		if ( EvacFindPath( start, spot.pos ).len() < 3 )
 		{
 			brain.evacApproachFailed.append( { pos = spot.pos, until = now + 10.0 } )
 			continue
 		}
 		brain.evacApproach = { anchor = anchor, pos = spot.pos }
-		printt( "BotAI:", bot.GetPlayerName(), "evac ramp not in sight, heading for an approach node", Distance( anchor, spot.pos ).tointeger(), "from it" )
+		printt( "BotAI:", bot.GetPlayerName(), "heading for a spot to board the evac ship from,", Length2D( anchor - spot.pos ).tointeger(), "from the ramp,", ( anchor.z - spot.pos.z ).tointeger(), "below it" )
 		return spot.pos
 	}
 	return null
@@ -5009,6 +5473,25 @@ function IsEvacRampReachableFromGround( bot, ramp )
 	if ( down.startSolid || down.fraction >= 1.0 )
 		return false
 	return ramp.z - min( down.endPos.z, bot.GetOrigin().z ) <= BOT_EVAC_GROUND_REACH
+}
+
+// Speed (flat, towards the ramp) a jump taken here needs to bring the head within boarding distance
+// of the ramp point. `flat` = distance to it, `below` = how far it is above the standing head. A
+// jump rises 80 in 0.46 s, the double jump near its top another 80 (only used when it's needed).
+// 0 = straight up from here is enough.
+function GetEvacJumpSpeed( flat, below )
+{
+	local top = below > 75.0 ? 160.0 : 80.0
+	local time = below > 75.0 ? 0.92 : 0.46
+	local reach = 80.0		// flat distance from the ramp point that still counts, level with it
+	if ( below <= top )
+		time += sqrt( 2.0 * ( top - below ) / 750.0 )		// (until we're back down level with it)
+	else
+	{
+		local over = below - top
+		reach = over < 100.0 ? min( reach, sqrt( 100.0 * 100.0 - over * over ) ) : 0.0
+	}
+	return max( flat - reach, 0.0 ) / time
 }
 
 function AddBadEvacLaunch( pos )
@@ -5094,6 +5577,19 @@ function FindEvacLaunchPoint( bot, ramp )
 		}
 	}
 
+	// Ledges further out, to run off.
+	local now = Time()
+	foreach ( ledge in GetEvacLedges( bot, ramp ).spots )
+	{
+		local flat = Length2D( ramp - ledge.pos )
+		local below = ramp.z - ( ledge.pos.z + BOT_EVAC_HEAD_HEIGHT )
+		if ( now < ledge.badUntil || below > BOT_EVAC_LAUNCH_MAX_RISE || -below > BOT_EVAC_LAUNCH_MAX_DROP
+			|| GetEvacLeapSpeed( flat, below ) > BOT_EVAC_LEDGE_SPEED || IsBadEvacLaunch( ledge.pos ) )
+			continue
+		local score = -flat * 0.5 - max( below, 0.0 ) * 2.0 + Normalize2D( ledge.pos - ramp ).Dot( out ) * BOT_EVAC_LAUNCH_SIDE_BONUS + BOT_EVAC_LEDGE_BONUS
+		candidates.append( { pos = ledge.pos, roof = true, score = score, ledge = ledge } )
+	}
+
 	// Best first, only a few traced.
 	for ( local check = 0; check < BOT_EVAC_LAUNCH_CHECKS && candidates.len() > 0; check++ )
 	{
@@ -5108,15 +5604,162 @@ function FindEvacLaunchPoint( bot, ramp )
 		// (Not a spot pilots got trapped going for, nor a node under a roof: the jump needs the open air.)
 		if ( IsPilotBadNode( spot.pos ) || ( !spot.roof && IsUnderRoof( spot.pos ) ) )
 			continue
-		if ( HasClearLine( bot, spot.pos + Vector( 0, 0, BOT_EVAC_HEAD_HEIGHT ), ramp ) )
-			return { pos = spot.pos, roof = spot.roof, fails = 0, reached = false, until = Time() + BOT_EVAC_LAUNCH_REACH_TIME }
+		if ( !HasClearLine( bot, spot.pos + Vector( 0, 0, BOT_EVAC_HEAD_HEIGHT ), ramp ) )
+			continue
+		// (A ledge is only worth it on foot: walked to its node, and from there to the edge.)
+		local onLedge = "ledge" in spot
+		if ( onLedge && !HasEvacRouteTo( bot, spot.ledge.node ) )
+		{
+			spot.ledge.badUntil = now + 5.0
+			continue
+		}
+		return { pos = spot.pos, roof = spot.roof, ledge = onLedge, node = onLedge ? spot.ledge.node : null, fails = 0, reached = false, until = now + BOT_EVAC_LAUNCH_REACH_TIME,
+			via = null, viaNext = 0.0, direct = onLedge ? true : null }
 	}
 	return null
+}
+
+// Speed (flat) a jump off a ledge needs to bring the head within boarding distance of the ramp, with
+// the double jump kept for its top (or for when it has come down level with the ramp). Compare
+// GetEvacJumpSpeed, which only counts on the double jump when the height needs it.
+function GetEvacLeapSpeed( flat, below )
+{
+	if ( below > 160.0 )
+		return GetEvacJumpSpeed( flat, below )
+	return max( flat - 80.0, 0.0 ) / ( 0.92 + sqrt( 2.0 * ( 160.0 - below ) / 750.0 ) )
+}
+
+// Ledges level with the ramp but further out than the usual launch points: from the graph nodes up
+// there, across the floor towards the ramp, to the edge (nodes sit well back from it). Looked for once
+// per ramp, for every bot. spots = { pos, node, badUntil }; waits = the nodes themselves, nearest first.
+function GetEvacLedges( bot, ramp )
+{
+	if ( file.evacLedges != null && Distance( file.evacLedges.ramp, ramp ) < BOT_EVAC_RAMP_MOVED )
+		return file.evacLedges
+	local result = { ramp = ramp, spots = [], waits = [] }
+	file.evacLedges = result
+	local nav = GetNavCache()
+	local nodes = []	// { pos, dist }
+	for ( local dx = -2; dx <= 2; dx++ )
+	{
+		for ( local dy = -2; dy <= 2; dy++ )
+		{
+			local key = NavCellKey( ramp.x + dx * BOT_NAV_CELL, ramp.y + dy * BOT_NAV_CELL )
+			if ( !( key in nav.cells ) )
+				continue
+			foreach ( index in nav.cells[ key ] )
+			{
+				local pos = nav.positions[ index ]
+				local flat = Length2D( ramp - pos )
+				local below = ramp.z - ( pos.z + BOT_EVAC_HEAD_HEIGHT )
+				if ( flat >= BOT_EVAC_LEDGE_NEAR && flat <= BOT_EVAC_LEDGE_FAR && below <= BOT_EVAC_LAUNCH_MAX_RISE && -below <= BOT_EVAC_LAUNCH_MAX_DROP )
+					nodes.append( { pos = pos, dist = flat } )
+			}
+		}
+	}
+	nodes.sort( SortByDist )
+
+	foreach ( node in nodes )
+	{
+		if ( result.waits.len() >= BOT_EVAC_LEDGE_NODES )
+			break
+		local close = false
+		foreach ( other in result.waits )
+		{
+			if ( Distance( other, node.pos ) < BOT_EVAC_LEDGE_APART )
+				close = true
+		}
+		if ( close )
+			continue
+		result.waits.append( node.pos )
+
+		local dir = Normalize2D( ramp - node.pos )
+		local floor = node.pos
+		for ( local dist = BOT_EVAC_LEDGE_STEP; dist <= node.dist - BOT_EVAC_LEDGE_STOP; dist += BOT_EVAC_LEDGE_STEP )
+		{
+			local top = Vector( node.pos.x + dir.x * dist, node.pos.y + dir.y * dist, floor.z + 40.0 )
+			// (A wall or a rail on the way: no further. That may still be close enough.)
+			if ( !HasClearLine( bot, floor + Vector( 0, 0, 40 ), top ) )
+				break
+			local down = TraceLine( top, top - Vector( 0, 0, 40.0 + BOT_GAP_DROP ), bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+			if ( down.startSolid || down.fraction >= 1.0 || down.surfaceNormal.z < 0.7 )
+				break
+			floor = down.endPos
+		}
+		local known = false
+		foreach ( spot in result.spots )
+		{
+			if ( Distance( spot.pos, floor ) < 48.0 )
+				known = true
+		}
+		if ( !known )
+			result.spots.append( { pos = floor, node = node.pos, badUntil = 0.0 } )
+	}
+	local best = null
+	foreach ( spot in result.spots )
+	{
+		if ( best == null || Length2D( ramp - spot.pos ) < Length2D( ramp - best ) )
+			best = spot.pos
+	}
+	printt( "BotAI:", nodes.len(), "nodes level with the evac ramp,", result.spots.len(), "ledges,",
+		best != null ? "the closest " + Length2D( ramp - best ).tointeger() + " from it and " + ( ramp.z - best.z ).tointeger() + " below it at " + BotAI_DbgVec( best ) : "none" )
+	return result
+}
+
+// Where to wait with no way to the ramp known: the nearest place level with it that we can walk to,
+// or null (none).
+function GetEvacWaitPos( bot, brain, ramp )
+{
+	if ( brain.evacWait != null || Time() < brain.nextEvacWaitSearch )
+		return brain.evacWait
+	brain.nextEvacWaitSearch = Time() + 2.0
+	local checks = 0
+	foreach ( pos in GetEvacLedges( bot, ramp ).waits )
+	{
+		if ( IsPilotBadNode( pos ) )
+			continue
+		if ( checks >= BOT_EVAC_WAIT_CHECKS )
+			break
+		checks++
+		if ( !HasEvacRouteTo( bot, pos ) )
+			continue
+		brain.evacWait = pos
+		break
+	}
+	return brain.evacWait
+}
+
+// Log: how a bot of the fleeing team died on its way to the ship.
+function BotAI_LogEvacDeath( player, damageInfo )
+{
+	try
+	{
+		if ( !( player in file.brains ) || GetGameState() != eGameState.Epilogue )
+			return
+		local brain = file.brains[ player ]
+		if ( brain.evac == null )
+			return
+		local text = "BotAI: " + player.GetPlayerName() + " died on the evac run at " + BotAI_DbgVec( player.GetOrigin() )
+			+ format( ", speed %.0f down %.0f", Length2D( player.GetVelocity() ), -player.GetVelocity().z )
+		if ( brain.evacRamp != null )
+			text += format( ", %.0f from the ramp, %.0f below it", Length2D( brain.evacRamp - player.GetOrigin() ), brain.evacRamp.z - player.GetOrigin().z )
+		text += ", going for " + BotAI_DbgVec( brain.evac.pos ) + ( brain.evacLaunch != null ? " (launch point" + ( brain.evacLaunch.reached ? ", reached)" : ")" ) : ( brain.evacWait != null ? " (waiting)" : "" ) )
+		if ( brain.evacJumped )
+			text += ", jumping for the ship"
+		printt( text )
+	}
+	catch ( e )
+	{
+		printt( "BotAI: evac death log failed:", e )
+	}
 }
 
 // Flat direction the ramp sticks out of the ship (its open side), or null.
 function GetEvacRampOut( ramp )
 {
+	// (Known before the ship is there, and not off while it's still turning in.)
+	if ( file.evacPrediction != null && file.evacPrediction.out != null )
+		return file.evacPrediction.out
 	local ship = "dropship" in level ? level.dropship : null
 	if ( !IsValid( ship ) )
 		return null
@@ -5187,7 +5830,7 @@ function GetEvacRunupDir( origin, ramp )
 // (air control, see GetAirSteerInput) and double jump near the top of the jump while the head is
 // still under the ramp point. A wallrun on the way (a building wall next to the ship) gives the
 // double jump back: kick off the wall towards the ramp for more height, then double jump again.
-// Standing right under it, back off first for a run-up: a standing jump goes nowhere. Landing on a
+// It only jumps with the speed the jump needs (see GetEvacJumpSpeed). Landing on a
 // floor again without boarding counts as a miss (a wallrun doesn't), see also UpdateEvacLaunch.
 // `below` = how far the ramp is above the head (standing head height while on the floor).
 function BotEvacBoardTick( bot, brain, ramp )
@@ -5236,8 +5879,11 @@ function BotEvacBoardTick( bot, brain, ramp )
 			brain.evacFails++
 			if ( launch != null )
 				launch.fails++
-			printt( "BotAI:", bot.GetPlayerName(), "missed the evac ramp", launch != null ? "from a launch point" : "from the ground", "(" + brain.evacFails + ")" )
+			printt( "BotAI:", bot.GetPlayerName(), "missed the evac ramp", launch != null ? "from a launch point" : "from the ground", "(" + brain.evacFails + "),",
+				"head got within", brain.evacBestHead != null ? brain.evacBestHead.tointeger() : -1, "of it (120 needed)" )
+			brain.evacRunupDone = false
 		}
+		brain.evacBestHead = null
 		// Landing gives the double jump back.
 		brain.usedDoubleJump = false
 		brain.evacOnWall = false
@@ -5251,16 +5897,25 @@ function BotEvacBoardTick( bot, brain, ramp )
 			else
 				moveDir = brain.evacRunupDir
 		}
-		else if ( below > 0.0 && flat < BOT_EVAC_RUNUP_MIN_DIST && Length2D( bot.GetVelocity() ) < BOT_EVAC_RUNUP_SPEED )
-		{
-			brain.evacRunupDir = GetEvacRunupDir( origin, ramp )
-			brain.evacRunupUntil = now + BOT_EVAC_RUNUP_TIME
-			moveDir = brain.evacRunupDir
-		}
 		else
 		{
+			// Jump once we're fast enough to get there: a bot that waited right here for the ship starts
+			// from a standstill, and a jump from that goes nowhere. (The closer, the less it takes.)
+			local onLedge = launch != null && launch.ledge
 			local jumpDist = launch != null ? BOT_EVAC_LAUNCH_JUMP_DIST : BOT_EVAC_GROUND_JUMP_DIST
-			if ( below > -BOT_EVAC_HEAD_MARGIN && ( flat < jumpDist || ( launch != null && IsGapAhead( bot, toRamp ) ) ) )
+			local vel = bot.GetVelocity()
+			local along = flat > 1.0 ? ( vel.x * toRamp.x + vel.y * toRamp.y ) / flat : 0.0
+			local fastEnough = along >= ( onLedge ? GetEvacLeapSpeed( flat, below ) : GetEvacJumpSpeed( flat, below ) ) * BOT_EVAC_JUMP_SPEED
+			local atEdge = launch != null && IsGapAhead( bot, toRamp, onLedge ? BOT_EVAC_LEDGE_AHEAD : BOT_GAP_CHECK_AHEAD )
+			if ( atEdge && !fastEnough && !brain.evacRunupDone && !IsGapAhead( bot, GetEvacRunupDir( origin, ramp ) ) )
+			{
+				// At the launch point's edge without the speed: back off once for a run-up.
+				brain.evacRunupDone = true
+				brain.evacRunupDir = GetEvacRunupDir( origin, ramp )
+				brain.evacRunupUntil = now + BOT_EVAC_RUNUP_TIME
+				moveDir = brain.evacRunupDir
+			}
+			else if ( below > -BOT_EVAC_HEAD_MARGIN && ( atEdge || ( flat < jumpDist && fastEnough ) ) )
 				pressed = BOT_IN_JUMP
 		}
 		// Sprinting run-up on the floor (the jump keeps that speed).
@@ -5278,6 +5933,9 @@ function BotEvacBoardTick( bot, brain, ramp )
 	// floor again; a wallrun on the way isn't a landing). Just stepping off a curb or a step isn't.
 	if ( brain.evacJumpPressed )
 		brain.evacJumped = true
+	local headDist = Distance( GetBotHeadPos( bot ), ramp )
+	if ( brain.evacBestHead == null || headDist < brain.evacBestHead )
+		brain.evacBestHead = headDist
 
 	if ( onWall )
 	{
@@ -5697,9 +6355,9 @@ function DecideRetreat( bot, brain, kind, leaning, enemy = null )
 	}
 
 	local back = leaning ? 0.9 : file.retreatOdds
-	// (Numbered: backing off on foot changed during 3.1.0's tests, and the record from before doesn't count. "3":
-	// only asked in fights that are being lost, with cover at hand.)
-	local topic = kind + ( kind == "titan" ? "_" : ( duel ? "3_" : "2_" ) ) + TacticRange( Distance( bot.GetOrigin(), target.GetOrigin() ) )
+	// (Numbered: backing off on foot changed during 3.1.0's tests, and the record from before doesn't count. "4":
+	// only asked in fights that are being lost, with cover at hand that can be reached mostly out of sight.)
+	local topic = kind + ( kind == "titan" ? "_" : ( duel ? "4_" : "2_" ) ) + TacticRange( Distance( bot.GetOrigin(), target.GetOrigin() ) )
 	local option = PickTactic( bot, brain, topic, [ "press", "back" ], [ 1.0 - back, back ], target )
 	FollowTactic( bot, topic, option, target, BOT_TACTIC_FOLLOW )
 	brain.tacticDecisions[ kind ] <- { back = option == "back", target = target, until = now + BOT_TACTIC_HOLD }
@@ -5762,10 +6420,10 @@ function CanReachRetreat( bot, brain, enemy )
 	local origin = bot.GetOrigin()
 	if ( Distance( origin, enemy.GetOrigin() ) > BOT_RETREAT_SHOOT_DIST )
 		return true
-	local spot = FindRetreatSpot( bot, brain, enemy.GetOrigin() )
-	if ( spot == null )
+	// (What gets a hurt pilot killed is the stretch in the enemy's sight, not how far the cover is.)
+	if ( FindRetreatSpot( bot, brain, enemy.GetOrigin() ) == null )
 		return false
-	return Distance( origin, spot ) < BOT_RETREAT_RUN_MAX || !IsLookingAt( enemy, bot )
+	return brain.retreatSpot.exposed <= BOT_RETREAT_EXPOSED_MAX || !IsLookingAt( enemy, bot )
 }
 
 // Got away (not in Frontier Defense), nobody in sight, but not fit to fight yet (pilots heal, titan shields come
@@ -5923,10 +6581,26 @@ function FindRetreatSpot( bot, brain, threatPos )
 			extra.append( enemy.GetOrigin() )
 	}
 	local spot = FindCoverSpot( bot, threatPos, { extra = extra, needPeek = false, minThreatDist = 200.0
-		maxRadius = BOT_RETREAT_COVER_DIST, eyeHeight = brain.threatIsTitan ? 180.0 : 56.0 } )
+		maxRadius = BOT_RETREAT_COVER_DIST, eyeHeight = brain.threatIsTitan ? 180.0 : 56.0, retreat = true } )
 	local pos = spot != null ? spot.pos : null
-	brain.retreatSpot = { pos = pos, threat = threatPos, time = Time() }
+	brain.retreatSpot = { pos = pos, threat = threatPos, time = Time(), exposed = spot != null ? spot.exposed : 0.0 }
 	return pos
+}
+
+// How much of the straight way from one spot to another is in sight of eye (up to the whole distance).
+function GetExposedRun( bot, from, to, eye )
+{
+	local length = Distance( from, to )
+	local steps = max( 1, min( BOT_RETREAT_EXPOSED_STEPS, ( length / BOT_RETREAT_EXPOSED_STEP ).tointeger() ) )
+	local seen = 0
+	// (Midpoints of equal stretches: the end is known to be hidden.)
+	for ( local i = 0; i < steps; i++ )
+	{
+		local point = from + ( to - from ) * ( ( i + 0.5 ) / steps )
+		if ( HasClearLine( bot, eye, point + Vector( 0, 0, 50 ) ) )
+			seen++
+	}
+	return length * seen / steps
 }
 
 // Made it to the spot out of sight we were backing off to.
@@ -6155,7 +6829,10 @@ function ChooseGoal( bot, brain, isTitan )
 			local lead = GetIntel( IntelKey( bot ), prey )
 			if ( lead != null )
 			{
-				if ( Distance( bot.GetOrigin(), lead.pos ) > BOT_INTEL_CLEAR_DIST )
+				// (Or as close as walking gets to it, for a while: up on a roof with no way up.)
+				local stuckBelow = brain.pathShort && brain.pathShortSince > 0.0 && Time() - brain.pathShortSince > BOT_REACH_END_WAIT
+					&& brain.climbUntil == 0.0
+				if ( Distance( bot.GetOrigin(), lead.pos ) > BOT_INTEL_CLEAR_DIST && !stuckBelow )
 				{
 					local flank = GetFlankPoint( bot, brain, prey, lead.pos )
 					// Coming at it from a roof: its foot first, then up (see GetRoofSpotStage).
@@ -6170,6 +6847,8 @@ function ChooseGoal( bot, brain, isTitan )
 				// Got there and nobody's around: the lead went cold.
 				ClearIntel( IntelKey( bot ), prey )
 				brain.prey = null
+				brain.pathShort = false
+				brain.pathShortSince = 0.0
 			}
 		}
 	}
@@ -6566,7 +7245,7 @@ function Perceive( bot, brain, hasVisibleTarget )
 	ScanTitanFight( bot, brain )
 	local weapon = bot.GetActiveWeapon()
 	local clipSize = IsValid( weapon ) ? GetWeaponClipSize( weapon ) : 0
-	local clipLeft = clipSize > 1 ? weapon.GetWeaponPrimaryClipCount().tofloat() / clipSize : 1.0
+	local clipLeft = clipSize > 1 && !brain.gunless ? weapon.GetWeaponPrimaryClipCount().tofloat() / clipSize : 1.0
 	local enemy = hasVisibleTarget ? brain.target : null
 
 	return {
@@ -6722,6 +7401,9 @@ function UpdateBoundsWatchdog( bot, brain )
 	if ( now < brain.nextBoundsCheck )
 		return
 	brain.nextBoundsCheck = now + BOT_BOUNDS_CHECK_INTERVAL
+	// Aboard the evac ship, which flies off the map with everyone on it.
+	if ( IsBotOnEvacDropship( bot ) )
+		return
 
 	local nav = GetNavCache()
 	if ( nav.positions.len() == 0 )
@@ -7715,6 +8397,10 @@ function ChooseAction( bot, brain, p )
 
 		local enemyPos = brain.target.GetOrigin()
 
+		// Nothing to shoot with: straight at them (no reload, cover or way round helps).
+		if ( brain.gunless )
+			return { mode = "combat", action = "attack" }
+
 		// Standing on a capture point: fight from it (cover, a new angle or a way round would all
 		// leave the point to them).
 		if ( p.onObjective )
@@ -7841,7 +8527,10 @@ function ExecuteAction( bot, brain, p, d )
 			// Kept for a moment by Decide even after the evac went away (see IsActionValid).
 			if ( brain.evac != null )
 				plan.goal = brain.evac.pos
-			plan.disengage = true
+			// Waiting for the ship at our spot: stand there, and fight whoever shows up (up on a launch
+			// point only shoot, a step off it costs the climb).
+			plan.holdStill = IsEvacHolding( brain )
+			plan.disengage = !plan.holdStill || brain.evacLaunch != null
 			break
 
 		case "rescue":
@@ -8098,6 +8787,8 @@ function FindCoverSpot( bot, threatPos, opts = null )
 	local maxRadius = opts != null ? opts.maxRadius : BOT_COVER_MAX_DIST
 	// Where the threat looks from: a pilot's eyes, or a titan's cockpit high above them.
 	local eyeHeight = ( opts != null && "eyeHeight" in opts ) ? opts.eyeHeight : 56.0
+	// Backing off hurt (see FindRetreatSpot): the way there counts too, and how deadly the place has been.
+	local retreat = opts != null && "retreat" in opts
 	local threats = [ threatPos ]
 	if ( opts != null )
 	{
@@ -8166,7 +8857,13 @@ function FindCoverSpot( bot, threatPos, opts = null )
 				continue
 		}
 
-		local score = -Distance( origin, pos ) + RandomFloat( 0.0, 200.0 )
+		local score = -Distance( origin, pos ) + RandomFloat( 0.0, retreat ? 60.0 : 200.0 )
+		local exposedRun = 0.0
+		if ( retreat )
+		{
+			exposedRun = GetExposedRun( bot, origin, pos, threatEye )
+			score -= exposedRun * BOT_RETREAT_EXPOSED_COST + GetSpotRisk( pos ) * BOT_SPOT_RISK_WEIGHT * 0.5
+		}
 		foreach ( mate in mates )
 		{
 			if ( mate.brain.cover != null && Distance( mate.brain.cover.pos, pos ) < BOT_COVER_MATE_DIST )
@@ -8174,7 +8871,7 @@ function FindCoverSpot( bot, threatPos, opts = null )
 		}
 		if ( best == null || score > bestScore )
 		{
-			best = { pos = pos, peek = peek }
+			best = { pos = pos, peek = peek, exposed = exposedRun }
 			bestScore = score
 		}
 	}
@@ -8286,7 +8983,8 @@ function GetNavCache()
 	// centerX / centerY: average node position, the middle of the map for low lethality roaming.
 	local nav = { positions = [], cells = {}, elevation = [], indoor = {}, cellMinZ = {}
 		minX = 1.0e9, minY = 1.0e9, minZ = 1.0e9, maxX = -1.0e9, maxY = -1.0e9, maxZ = -1.0e9
-		centerX = 0.0, centerY = 0.0 }
+		centerX = 0.0, centerY = 0.0
+		reachFrom = null, reach = {}, reachNear = {} }		// see IsNodeReachable, GetReachableGoal
 	local count = NavGetNodeCount()
 	local cellMinZ = nav.cellMinZ
 	for ( local i = 0; i < count; i++ )
@@ -8338,6 +9036,152 @@ function GetNavCache()
 	printt( "BotAI: node cache built,", count, "nodes" )
 	file.nav = nav
 	return nav
+}
+
+// A node in the main walkable area of the map: of a few random ones, the one with the most routes
+// to and from the others. Picked once per map.
+function GetReachFrom( nav )
+{
+	if ( nav.reachFrom != null )
+		return nav.reachFrom
+	local count = nav.positions.len()
+	local sample = []
+	local score = []
+	for ( local i = 0; i < BOT_REACH_SAMPLE; i++ )
+	{
+		sample.append( nav.positions[ RandomInt( count ) ] )
+		score.append( 0 )
+	}
+	for ( local a = 0; a < BOT_REACH_SAMPLE; a++ )
+	{
+		for ( local b = 0; b < BOT_REACH_SAMPLE; b++ )
+		{
+			if ( a != b && PilotFindPath( sample[ a ], sample[ b ] ).len() > 0 )
+			{
+				score[ a ]++
+				score[ b ]++
+			}
+		}
+	}
+	local best = 0
+	for ( local i = 1; i < BOT_REACH_SAMPLE; i++ )
+	{
+		if ( score[ i ] > score[ best ] )
+			best = i
+	}
+	nav.reachFrom = sample[ best ]
+	printt( "BotAI: main walkable area found around", nav.reachFrom, "score", score[ best ] )
+	return nav.reachFrom
+}
+
+// Does a walking route lead to this node? Many roofs have nodes only NPCs dropped up there use: a
+// bot sent to one found no path and ran straight at it, into whatever was in between. Remembered
+// per node (the graph doesn't change).
+function IsNodeReachable( nav, index )
+{
+	if ( !( index in nav.reach ) )
+		nav.reach[ index ] <- PilotFindPath( GetReachFrom( nav ), nav.positions[ index ] ).len() > 0
+	return nav.reach[ index ]
+}
+
+// The nearest place to goal that a walking route leads to, or null when that's goal itself (or
+// nothing around it can be reached).
+function GetReachableGoal( goal )
+{
+	local nav = GetNavCache()
+	local nearest = null
+	local nearestDist = 0.0
+	local list = []		// { index, cost }
+	for ( local dx = -1; dx <= 1; dx++ )
+	{
+		for ( local dy = -1; dy <= 1; dy++ )
+		{
+			local key = NavCellKey( goal.x + dx * BOT_NAV_CELL, goal.y + dy * BOT_NAV_CELL )
+			if ( !( key in nav.cells ) )
+				continue
+			foreach ( index in nav.cells[ key ] )
+			{
+				local pos = nav.positions[ index ]
+				local dist = Distance( goal, pos )
+				if ( nearest == null || dist < nearestDist )
+				{
+					nearest = index
+					nearestDist = dist
+				}
+				list.append( { index = index, cost = Distance2D( goal, pos ) + fabs( pos.z - goal.z ) * 0.3 } )
+			}
+		}
+	}
+	if ( nearest == null || IsNodeReachable( nav, nearest ) )
+		return null
+	if ( !( nearest in nav.reachNear ) )
+	{
+		local found = -1
+		for ( local check = 0; check < BOT_REACH_NEAR_CHECKS && list.len() > 0; check++ )
+		{
+			local bestIndex = 0
+			for ( local i = 1; i < list.len(); i++ )
+			{
+				if ( list[ i ].cost < list[ bestIndex ].cost )
+					bestIndex = i
+			}
+			local index = list[ bestIndex ].index
+			list.remove( bestIndex )
+			if ( IsNodeReachable( nav, index ) )
+			{
+				found = index
+				break
+			}
+		}
+		nav.reachNear[ nearest ] <- found
+	}
+	local near = nav.reachNear[ nearest ]
+	return near >= 0 ? nav.positions[ near ] : null
+}
+
+// Standing on ground the walking routes cover (a reachable node in sight next to us, at our
+// height), however high above the valley next to it: a hill or a spawn plateau isn't a roof.
+function IsOnWalkableGround( bot, brain )
+{
+	local now = Time()
+	if ( now < brain.nextWalkableCheck )
+		return brain.walkable
+	brain.nextWalkableCheck = now + BOT_WALKABLE_CHECK
+	brain.walkable = false
+	local nav = GetNavCache()
+	local origin = bot.GetOrigin()
+	local waist = Vector( 0, 0, 36 )
+	local checks = 0
+	for ( local dx = -1; dx <= 1; dx++ )
+	{
+		for ( local dy = -1; dy <= 1; dy++ )
+		{
+			local key = NavCellKey( origin.x + dx * BOT_WALKABLE_RADIUS, origin.y + dy * BOT_WALKABLE_RADIUS )
+			// (Steps shorter than a cell: the same cell can come up again, only the first time counts.)
+			if ( ( dx != 0 && key == NavCellKey( origin.x, origin.y + dy * BOT_WALKABLE_RADIUS ) )
+				|| ( dy != 0 && key == NavCellKey( origin.x + dx * BOT_WALKABLE_RADIUS, origin.y ) ) )
+				continue
+			if ( !( key in nav.cells ) )
+				continue
+			foreach ( index in nav.cells[ key ] )
+			{
+				local pos = nav.positions[ index ]
+				if ( fabs( pos.z - origin.z ) > BOT_WALKABLE_MAX_DZ || Distance2D( origin, pos ) > BOT_WALKABLE_RADIUS )
+					continue
+				if ( !IsNodeReachable( nav, index ) )
+					continue
+				if ( HasClearLine( bot, origin + waist, pos + waist ) )
+				{
+					brain.walkable = true
+					return true
+				}
+				checks++
+				if ( checks >= BOT_START_NODE_CHECKS )
+					return false
+			}
+		}
+	}
+	return false
 }
 
 function IsNodeIndoor( nav, index )
@@ -9171,7 +10015,7 @@ function UpdateClimb( bot, brain, moveDir, forward )
 	}
 
 	// A ledge right ahead and the way on (route, chased target) is up there: mantle onto it.
-	if ( now >= brain.nextLedgeCheck && moveDir != null && forward > 0.5 && !brain.careful && BotOnFoot( bot ) )
+	if ( now >= brain.nextLedgeCheck && moveDir != null && forward > 0.5 && ( !brain.careful || brain.evacClimbAhead || brain.evacViaRoof ) && BotOnFoot( bot ) )
 	{
 		brain.nextLedgeCheck = now + BOT_LEDGE_CHECK_INTERVAL
 		if ( WantsHigherGround( bot, brain ) && TryStartLedgeMantle( bot, brain, Normalize2D( moveDir ) ) )
@@ -9181,9 +10025,9 @@ function UpdateClimb( bot, brain, moveDir, forward )
 	// On the way to an evac launch point (see UpdateEvacLaunch), or repositioning to a point up
 	// high, every climb is taken, checked twice as often.
 	local evacClimb = ( brain.evac != null && "climb" in brain.evac && brain.evac.climb ) || IsRepositioningUp( bot, brain )
-		|| IsClimbingToRoofSpot( bot, brain )
+		|| IsClimbingToRoofSpot( bot, brain ) || brain.evacClimbAhead
 	// (Up on the roofs, more climbs only while staying up there, see roofRunUntil.)
-	if ( now < brain.nextClimbCheck || moveDir == null || forward < 0.7 || brain.careful || !BotOnFoot( bot )
+	if ( now < brain.nextClimbCheck || moveDir == null || forward < 0.7 || ( brain.careful && !brain.evacClimbAhead && !brain.evacViaRoof ) || !BotOnFoot( bot )
 		|| ( brain.offGraph && now >= brain.roofRunUntil ) )
 		return 0
 	brain.nextClimbCheck = now + ( evacClimb ? BOT_CLIMB_CHECK_INTERVAL * 0.5 : BOT_CLIMB_CHECK_INTERVAL )
@@ -9412,7 +10256,7 @@ function TryGoUpstairs( bot, brain, near )
 				if ( flat > BOT_STAIRS_SEARCH_RADIUS )
 					continue
 				local score = nav.elevation[ index ] * 0.5 - flat
-				if ( best == null || score > bestScore )
+				if ( ( best == null || score > bestScore ) && IsNodeReachable( nav, index ) )	// (no stairs up to the others)
 				{
 					best = pos
 					bestScore = score
@@ -9547,7 +10391,9 @@ function IsGapAhead( bot, dir, ahead = BOT_GAP_CHECK_AHEAD )
 	if ( length < 1.0 )
 		return false
 	local start = bot.GetOrigin() + Vector( dir.x / length, dir.y / length, 0 ) * ahead + Vector( 0, 0, 16 )
-	return TraceLine( start, start - Vector( 0, 0, BOT_GAP_DROP + 16.0 ), bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE ).fraction >= 1.0
+	if ( TraceLine( start, start - Vector( 0, 0, BOT_GAP_DROP + 16.0 ), bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE ).fraction < 1.0 )
+		return false
+	return !IsGroundRisingTo( bot, start, 0.0 )		// (a steep slope up, not a gap)
 }
 
 // Height of the local ground around pos: the lowest graph node in the cells around it, or null
@@ -9912,10 +10758,23 @@ function ChooseExploreGoal( bot, brain )
 
 		if ( score > bestScore )
 		{
+			// Only places a pilot can walk to (the roofs without a way up are for the climbs, see
+			// PickRouteEntry).
+			if ( !bot.IsTitan() && !IsNodeReachable( nav, index ) )
+				continue
 			best = pos
 			bestScore = score
 			bestElevation = elevation
 		}
+	}
+	// (None of them could be reached: any other place that can.)
+	for ( local i = 0; best == null && i < 20; i++ )
+	{
+		local index = RandomInt( nodeCount )
+		if ( i < 19 && !IsNodeReachable( nav, index ) )
+			continue
+		best = nav.positions[ index ]
+		bestElevation = nav.elevation[ index ]
 	}
 	brain.patrolElevation = bestElevation
 	return best
@@ -10122,7 +10981,8 @@ function GetRoofSpotStage( bot, brain, spot )
 {
 	local origin = bot.GetOrigin()
 	local now = Time()
-	if ( origin.z > spot.pos.z - 48.0 || IsBotUpHigh( bot, brain ) )
+	// (On the evac run the foot is often up high itself: still the foot first.)
+	if ( origin.z > spot.pos.z - 48.0 || ( !brain.evacViaRoof && IsBotUpHigh( bot, brain ) ) )
 		return spot.pos
 
 	if ( brain.roofStageSpot == spot )
@@ -10146,6 +11006,8 @@ function GetRoofSpotStage( bot, brain, spot )
 		brain.roofStageSpot = spot
 		// (A high route's climb gets less time: the ground route is there to fall back on.)
 		brain.roofStageUntil = now + ( BOT_UTILITY_ROUTES && brain.routeEntry == spot ? BOT_ROUTE_CLIMB_MAX_TIME : BOT_ROOF_CLIMB_STAGE_TIME )
+		if ( brain.evacViaRoof )
+			brain.roofStageUntil = now + BOT_EVAC_CLIMB_STAGE_TIME
 		// A failed climb here gets one retry (see UpdateClimb), the wallrun way if a jump didn't do it.
 		brain.roofClimbRetried = false
 		brain.climbForceWallrun = false
@@ -10173,7 +11035,7 @@ function DropRoofSpot( brain, spot )
 // At a roof spot's foot and on the way up to it: every climb is taken (see UpdateClimb).
 function IsClimbingToRoofSpot( bot, brain )
 {
-	if ( brain.evac != null || brain.roofStageSpot == null || Time() >= brain.roofStageUntil )
+	if ( ( brain.evac != null && !brain.evacViaRoof ) || brain.roofStageSpot == null || Time() >= brain.roofStageUntil )
 		return false
 	return brain.roofStageSpot.pos.z - bot.GetOrigin().z > 48.0
 }
@@ -10235,7 +11097,8 @@ function PlanRoute( bot, brain, dest, purpose, preyPos )
 	brain.routeDest = dest
 	local dist = Distance2D( origin, dest )
 	// (Indoor bots stay on ground routes: IsBotUpHigh would count an upper floor as up high.)
-	local up = !brain.indoors && IsBotUpHigh( bot, brain )
+	// (Nor is a hill or a spawn plateau above the valley a roof: straight at the goal from there runs into the slopes.)
+	local up = !brain.indoors && IsBotUpHigh( bot, brain ) && !IsOnWalkableGround( bot, brain )
 	local entry = null
 	if ( !up && dist >= BOT_ROUTE_HIGH_MIN_DIST && now >= brain.routeFallbackUntil )
 		entry = PickRouteEntry( bot, brain, dest )
@@ -10412,7 +11275,7 @@ function GetHighRouteGoal( bot, brain, dest, purpose, preyPos )
 	if ( brain.routeStage == "foot" || brain.routeStage == "climb" )
 	{
 		// Up there (the climb worked, or some other way up did): across the roofs now.
-		if ( spot != null && !brain.indoors && ( IsBotUpHigh( bot, brain )
+		if ( spot != null && !brain.indoors && ( ( IsBotUpHigh( bot, brain ) && !IsOnWalkableGround( bot, brain ) )
 			|| ( BotOnFoot( bot ) && brain.climbUntil == 0.0 && origin.z > spot.pos.z - 48.0 ) ) )
 		{
 			StartRouteRoofs( bot, brain, dest )
@@ -10461,7 +11324,8 @@ function GetHighRouteGoal( bot, brain, dest, purpose, preyPos )
 	if ( brain.routeStage == "roofs" )
 	{
 		if ( now - brain.routeRoofsSince > BOT_ROUTE_ROOFS_GRACE && BotOnFoot( bot ) && brain.roofHop == null
-			&& brain.climbUntil == 0.0 && !IsBotUpHigh( bot, brain ) )
+			&& brain.climbUntil == 0.0 && ( !IsBotUpHigh( bot, brain )
+				|| ( origin.z < brain.routeRoofsZ - 96.0 && IsOnWalkableGround( bot, brain ) ) ) )	// (down on a hill, still above the valley)
 		{
 			RouteFallbackToGround( bot, brain, "back down on the street", false )
 			return dest
@@ -10486,6 +11350,7 @@ function StartRouteRoofs( bot, brain, dest )
 		brain.roofStageSpot = null
 	brain.routeStage = "roofs"
 	brain.routeRoofsSince = now
+	brain.routeRoofsZ = bot.GetOrigin().z
 	brain.routeStageUntil = now + min( leg * 2.0 + 6.0, BOT_ROUTE_ROOF_MAX_TIME )
 	brain.routeNoHopSince = 0.0
 	// (Stay up there for the run: no dropping off the first edge, see GetRoofRunDir / IsBotUpHigh.)
@@ -10619,23 +11484,42 @@ function GetPathDirection( bot, brain, goal, isTitan )
 	// Titans: the wide radius must not count a waypoint on the floor above or below (switchback
 	// stairs) as reached, or the titan cuts the corner into the wall.
 	while ( brain.pathIndex < brain.path.len() && Distance2D( origin, brain.path[ brain.pathIndex ] ) < reached
-		&& ( !isTitan || fabs( brain.path[ brain.pathIndex ].z - origin.z ) < BOT_TITAN_NODE_REACH_Z ) )
+		&& ( !isTitan || fabs( brain.path[ brain.pathIndex ].z - origin.z ) < BOT_TITAN_NODE_REACH_Z )
+		// (On the evac run the route may go up a wall: the point on top isn't reached from below it.)
+		&& ( isTitan || brain.evac == null || brain.path[ brain.pathIndex ].z - origin.z < BOT_EVAC_CLIMB_MIN ) )
 	{
 		brain.pathIndex++
 		brain.backtrackUntil = 0.0
 	}
 
+	UpdateEvacClimbAhead( bot, brain )
+
+	// At the end of a path that stops short of the goal (see BuildPath): since when.
+	if ( brain.pathShort && brain.path.len() > 0 && brain.pathIndex >= brain.path.len() )
+	{
+		if ( brain.pathShortSince == 0.0 )
+			brain.pathShortSince = Time()
+	}
+	else if ( brain.pathShort && Distance2D( origin, brain.path[ brain.path.len() - 1 ] ) > 300.0 )
+		brain.pathShortSince = 0.0
+
 	// Lost the line to the next waypoint (pushed past a door frame or a corner): go back to the
 	// previous one, which we can still see, instead of grinding along the wall.
-	if ( !isTitan && brain.pathIndex > 0 && brain.pathIndex < brain.path.len() && Time() > brain.nextLosCheck && BotOnFoot( bot ) && brain.wrPhase == "none" )
+	if ( !isTitan && !brain.evacClimbAhead && brain.pathIndex > 0 && brain.pathIndex < brain.path.len() && Time() > brain.nextLosCheck && BotOnFoot( bot ) && brain.wrPhase == "none" )
 	{
 		brain.nextLosCheck = Time() + BOT_LOS_CHECK_INTERVAL
 		local waist = Vector( 0, 0, 36 )
 		local nextPos = brain.path[ brain.pathIndex ]
 		local prevPos = brain.path[ brain.pathIndex - 1 ]
 		if ( !HasClearLine( bot, origin + waist, nextPos + waist ) && HasClearLine( bot, origin + waist, prevPos + waist )
-			&& Distance2D( origin, prevPos ) > BOT_BACKTRACK_NODE_REACHED )
+			&& Distance2D( origin, prevPos ) > BOT_BACKTRACK_NODE_REACHED
+			// On a slope the ground hid the next waypoint from the last one too: back and forth between the two for good.
+			&& !HasClearLine( bot, origin + Vector( 0, 0, BOT_BACKTRACK_HEAD ), nextPos + Vector( 0, 0, BOT_BACKTRACK_HEAD ) )
+			&& ( brain.backtrackFor == null || Time() - brain.backtrackTime > BOT_BACKTRACK_AGAIN || Distance( brain.backtrackFor, nextPos ) > 1.0 ) )
 		{
+			brain.backtrackFor = nextPos
+			brain.backtrackTime = Time()
+			brain.backtrackCount++
 			brain.pathIndex--
 			brain.backtrackUntil = Time() + BOT_BACKTRACK_TIME
 		}
@@ -10661,7 +11545,9 @@ function GetPathDirection( bot, brain, goal, isTitan )
 	if ( !isTitan && brain.path.len() > 0 && Time() > brain.offGraphBlockedUntil && BotOnFoot( bot ) && !brain.indoors )
 	{
 		local next = brain.path[ brain.pathIndex < brain.path.len() ? brain.pathIndex : brain.path.len() - 1 ]
-		if ( origin.z - next.z > BOT_OFFGRAPH_HEIGHT && Length2D( next - origin ) < 900.0 )
+		// (Still on ground the graph covers: the path just goes down from here, follow it.)
+		if ( origin.z - next.z > BOT_OFFGRAPH_HEIGHT && Length2D( next - origin ) < 900.0
+			&& ( brain.routeStage == "roofs" || Time() < brain.roofRunUntil || !IsOnWalkableGround( bot, brain ) ) )
 		{
 			local toGoal = goal - origin
 			// Straight at the goal only over solid ground: the space between "up here" and the goal
@@ -10701,7 +11587,21 @@ function BuildPath( bot, brain, goal, isTitan )
 			start = origin
 		// Pilots: skip NPC traverse links a pilot can't follow (wall climbs, very long jumps), which
 		// otherwise send bots jumping at buildings forever. Needs a DLL with NavFindPathPilot.
-		flat = PilotFindPath( start, goal )
+		flat = brain.evac != null ? EvacFindPath( start, goal ) : PilotFindPath( start, goal )
+		// No walking route there (on a roof): to the nearest place there is one to, not straight at it.
+		local short = false
+		if ( flat.len() == 0 )
+		{
+			local near = GetReachableGoal( goal )
+			if ( near != null )
+			{
+				flat = PilotFindPath( start, near )
+				short = flat.len() > 0
+			}
+		}
+		brain.pathShort = short
+		if ( !short )
+			brain.pathShortSince = 0.0
 	}
 
 	brain.path = []
@@ -10731,6 +11631,50 @@ function PilotFindPath( start, goal )
 	if ( file.hasPilotNav )
 		return NavFindPathPilot( start.x, start.y, start.z, goal.x, goal.y, goal.z, BOT_HULL_PILOT, BOT_PILOT_MAX_RISE, BOT_PILOT_MAX_GAP )
 	return NavFindPath( start.x, start.y, start.z, goal.x, goal.y, goal.z, BOT_HULL_PILOT )
+}
+
+// A way to the evac: on foot if there is one, else with a climb (the ship often waits over a roof that
+// only wall climbs lead to, which PilotFindPath leaves out). The lowest climbs that get there.
+function EvacFindPath( start, goal )
+{
+	local flat = PilotFindPath( start, goal )
+	if ( flat.len() >= 3 || !file.hasPilotNav )
+		return flat
+	foreach ( rise in [ BOT_EVAC_CLIMB_RISE, BOT_EVAC_CLIMB_RISE_WALL ] )
+	{
+		flat = NavFindPathPilot( start.x, start.y, start.z, goal.x, goal.y, goal.z, BOT_HULL_PILOT, rise, BOT_EVAC_CLIMB_GAP )
+		if ( flat.len() >= 3 )
+			break
+	}
+	return flat
+}
+
+// On the evac run and the next point of the route is up a wall right ahead (see EvacFindPath).
+// Judged on foot and kept through the jump (brain.evacClimbAhead).
+function UpdateEvacClimbAhead( bot, brain )
+{
+	if ( brain.evac == null || bot.IsTitan() )
+	{
+		brain.evacClimbAhead = false
+		return
+	}
+	if ( !BotOnFoot( bot ) )
+		return
+	local origin = bot.GetOrigin()
+	local ahead = false
+	if ( brain.pathIndex < brain.path.len() )
+	{
+		// (A steep slope up isn't one: the last point of the route was down here with us then too,
+		// so the climb has to be steeper than anything walked.)
+		local next = brain.path[ brain.pathIndex ]
+		local flat = Distance2D( origin, next )
+		local up = next.z - origin.z
+		ahead = up > BOT_EVAC_CLIMB_MIN && flat < BOT_EVAC_CLIMB_NEAR && up > flat * 0.8
+	}
+	if ( ahead && !brain.evacClimbAhead )
+		printt( "BotAI:", bot.GetPlayerName(), "climbing on the way to the evac,", ( brain.path[ brain.pathIndex ].z - origin.z ).tointeger(), "up,",
+			Distance2D( origin, brain.path[ brain.pathIndex ] ).tointeger(), "away" )
+	brain.evacClimbAhead = ahead
 }
 
 // The nearest few graph nodes around origin (close in height too) are traced from waist height,
@@ -11142,7 +12086,8 @@ function StartTrapEscape( bot, brain )
 function UpdateProgressWatch( bot, brain, routeGoal, goal )
 {
 	local now = Time()
-	if ( routeGoal == null )
+	// (After the match everyone is frozen: that isn't being trapped.)
+	if ( routeGoal == null || GetGameState() >= eGameState.Postmatch )
 	{
 		brain.oscSamples = []
 		return
@@ -11182,7 +12127,9 @@ function UpdateProgressWatch( bot, brain, routeGoal, goal )
 		if ( Distance( sample.pos, mean ) > BOT_OSC_RADIUS )
 			return
 	}
-	// Waiting at the evac point for the ship to come down (bots spread around it): not trapped.
+	// Waiting for the ship to come down (at our spot, or around the evac point): not trapped.
+	if ( IsEvacHolding( brain ) )
+		return
 	if ( brain.evac != null && !brain.evac.board && !( "climb" in brain.evac ) && !( "approach" in brain.evac ) && goalDist < BOT_OSC_NEAR_GOAL * 1.5 )
 		return
 	// Close with the goal in plain sight: arrived and moving about it (spots around a capture point,
@@ -11206,6 +12153,8 @@ function BotEscalateTrap( bot, brain, goal )
 	brain.oscLevel++
 	brain.oscLevelTime = now
 	printt( "BotAI:", bot.GetPlayerName(), "no progress for", BOT_OSC_SAMPLES, "s at", origin, "- escalation", brain.oscLevel )
+	try { LogTrapState( bot, brain, goal ) }
+	catch ( e ) {}
 
 	if ( brain.pathIndex < brain.path.len() )
 		MarkPilotBadNode( brain.path[ brain.pathIndex ] )
@@ -11257,6 +12206,27 @@ function BotEscalateTrap( bot, brain, goal )
 		brain.oscLevel = 0
 		bot.TakeDamage( bot.GetMaxHealth() + 1000, null, null, { forceKill = true, damageSourceId = eDamageSourceId.suicide } )
 	}
+}
+
+// What a trapped bot was up to, one line for the log.
+function LogTrapState( bot, brain, goal )
+{
+	local origin = bot.GetOrigin()
+	local text = "   path " + brain.pathIndex + "/" + brain.path.len() + ( brain.pathShort ? " (short)" : "" ) + " fails " + brain.pathFailCount
+	if ( brain.pathIndex < brain.path.len() )
+	{
+		local wp = brain.path[ brain.pathIndex ]
+		local waist = Vector( 0, 0, 36 )
+		text += format( ", next %.0f away %+.0f up, in sight %s", Distance2D( origin, wp ), wp.z - origin.z,
+			HasClearLine( bot, origin + waist, wp + waist ) ? "yes" : "no" )
+	}
+	if ( goal != null )
+		text += format( ", goal %.0f away %+.0f up", Distance2D( origin, goal ), goal.z - origin.z )
+	text += format( ", speed %.0f", Length2D( bot.GetVelocity() ) ) + ", steps back " + brain.backtrackCount
+		+ ( brain.offGraph ? ", off graph" : "" ) + ( brain.careful ? ", careful" : "" ) + ( brain.navDetour != null ? ", detour" : "" )
+		+ ( brain.engaged ? ", fighting" : "" ) + ( Time() < brain.unstickUntil ? ", backing off" : "" )
+		+ ( brain.climbUntil > Time() ? ", climbing" : "" ) + ", route " + brain.routeKind + "/" + brain.routeStage
+	printt( "BotAI:", bot.GetPlayerName(), text )
 }
 
 // The detour point (see StartNavDetour) instead of goal, until it's reached or its time is up.
@@ -11680,7 +12650,20 @@ function IsVoidAt( bot, pos )
 	local solid = TraceLine( start, start - Vector( 0, 0, BOT_VOID_PROBE ), bot, TRACE_MASK_PLAYERSOLID, TRACE_COLLISION_GROUP_NONE )
 	if ( solid.startSolid )
 		return false
-	return solid.fraction >= 1.0 || solid.endPos.z < nav.minZ - BOT_VOID_MARGIN
+	if ( solid.fraction < 1.0 && solid.endPos.z >= nav.minZ - BOT_VOID_MARGIN )
+		return false
+	return !IsGroundRisingTo( bot, pos, 32.0 )
+}
+
+// Ground at pos higher than `from` above it, as on a steep slope. Terrain is a thin sheet: a probe
+// down that starts under it finds nothing at all, and bots stood still at the foot of a slope as if
+// it was a pit. Looked for from as high up as a walkable slope gets by there.
+function IsGroundRisingTo( bot, pos, from )
+{
+	local low = pos + Vector( 0, 0, from )
+	local rise = BotClamp( Distance2D( bot.GetOrigin(), pos ), 48.0, BOT_SLOPE_RISE_MAX )
+	local up = TraceLine( low + Vector( 0, 0, rise ), low, bot, TRACE_MASK_PLAYERSOLID, TRACE_COLLISION_GROUP_NONE )
+	return !up.startSolid && up.fraction < 1.0 && up.surfaceNormal.z > 0.6
 }
 
 // Last check before a pilot on the ground moves: never step or jump into the void. The path's
@@ -12522,7 +13505,8 @@ function UpdateParkour( bot, brain, moveDir, forward )
 		if ( travelling )
 		{
 			// Next waypoint is above us: jump to climb onto it.
-			if ( moveDir.z > 48.0 && Length2D( moveDir ) < 250.0 )
+			// (Up a wall on the evac run: from close to it, the climb code didn't take it.)
+			if ( moveDir.z > 48.0 && Length2D( moveDir ) < ( brain.evacClimbAhead ? 130.0 : 250.0 ) )
 				return BOT_IN_JUMP
 
 			// Something knee-high in the way: hop it.
@@ -12547,7 +13531,8 @@ function UpdateParkour( bot, brain, moveDir, forward )
 	if ( !brain.usedDoubleJump )
 	{
 		local needHeight = travelling && ( brain.careful ? ( moveDir.z > 64.0 && Length2D( moveDir ) < 200.0 ) : moveDir.z > 24.0 )
-		if ( needHeight )
+		// (Up a wall on the evac run, at the top of the jump: right after takeoff it adds next to nothing.)
+		if ( needHeight && ( !( brain.evacClimbAhead || IsClimbingToRoofSpot( bot, brain ) ) || bot.GetVelocity().z < BOT_CLIMB_DOUBLE_VZ ) )
 		{
 			brain.usedDoubleJump = true
 			return BOT_IN_JUMP
@@ -13007,6 +13992,19 @@ function AimAt( brain, from, to, addError )
 	brain.pitch = BotClamp( brain.pitch + BotClamp( desiredPitch - brain.pitch, -turn, turn ), -89.0, 89.0 )
 }
 
+// Pilots travelling: turned the way they go, the head kept steady. Looking straight at each
+// waypoint swung the view up and down on slopes and whenever the route changed.
+function AimAlongPath( brain, moveDir )
+{
+	local turn = brain.skill.turnSpeed
+	local flat = Length2D( moveDir )
+	if ( flat >= 1.0 )
+		brain.yaw = NormalizeYaw( brain.yaw + BotClamp( NormalizeYaw( VectorToAngles( moveDir ).y - brain.yaw ), -turn, turn ) )
+	local pitch = -atan2( moveDir.z, max( flat, BOT_TRAVEL_LOOK_DIST ) ) * 180.0 / PI
+	pitch = BotClamp( pitch, -BOT_TRAVEL_PITCH_MAX, BOT_TRAVEL_PITCH_MAX )
+	brain.pitch = BotClamp( brain.pitch + BotClamp( ( pitch - brain.pitch ) * BOT_TRAVEL_PITCH_SMOOTH, -turn, turn ), -89.0, 89.0 )
+}
+
 // How far the view is off the direction `angles` (from VectorToAngles), in degrees, pitch included.
 // The yaw alone overstated it for a target steeply above (up there, a few degrees of yaw are a hair
 // on screen, so the trigger stayed off) and ignored a view still level with the wall under it.
@@ -13020,7 +14018,7 @@ function GetAimAngleOff( brain, angles )
 
 function UpdateFiring( bot, brain, canShoot )
 {
-	if ( !canShoot || Time() - brain.targetAcquiredTime < brain.reactionTime )
+	if ( !canShoot || brain.gunless || Time() - brain.targetAcquiredTime < brain.reactionTime )
 	{
 		brain.firing = false
 		return 0
@@ -13052,6 +14050,11 @@ function UpdateFiring( bot, brain, canShoot )
 
 	local now = Time()
 	local weapon = bot.GetActiveWeapon()
+	if ( IsLauncherShotUnsafe( bot, brain, weapon ) )
+	{
+		brain.firing = false
+		return 0
+	}
 	local fireMode = IsValid( weapon ) ? GetWeaponFireMode( weapon ) : null
 	if ( fireMode == "charge" )
 	{
@@ -13116,7 +14119,7 @@ function UpdateFiring( bot, brain, canShoot )
 	{
 		// Archer with guided missiles: no lock-on, the rocket follows the sights. Tap the trigger
 		// only while aiming down sights (UpdateAds holds them), and keep the aim on the target.
-		if ( !brain.wantAds )
+		if ( !brain.wantAds || IsTooCloseForLauncher( bot, brain ) )
 		{
 			brain.firing = false
 			return 0
@@ -13276,7 +14279,9 @@ function UpdateSniperFiring( bot, brain, weapon, targetDist, now )
 	local held = now - brain.sniperNearSince
 	if ( now < brain.nextFireToggle )
 		return 0
-	if ( !( ( off <= tight && held >= BOT_SNIPER_SETTLE_TIME ) || held >= BOT_SNIPER_FORCE_TIME ) )
+	local settled = off <= tight && held >= BOT_SNIPER_SETTLE_TIME
+	local nearly = off <= tight * BOT_SNIPER_FORCE_SCALE && held >= BOT_SNIPER_FORCE_TIME
+	if ( !settled && !nearly && held < BOT_SNIPER_LAST_TIME )
 		return 0
 
 	brain.triggerPulse = true
@@ -13841,15 +14846,179 @@ function AimAtTarget( bot, brain, target )
 		leadSkill = max( leadSkill, 0.9 )
 	if ( marksman )
 		leadSkill = max( leadSkill, 1.0 )
+	// What shots like this one, from about this far, have shown (see UpdateLeadLearning).
+	local leadBase = leadTime
+	local learnKey = GetLeadLearnKey( activeWeapon, speed, Distance( eye, point ), inTitan )
+	local learned = GetLearnedLead( learnKey, leadBase - BOT_AIM_LEAD_TIME )
+	leadTime = max( leadTime + learned.add, 0.0 )
+	leadSkill = 1.0 + ( leadSkill - 1.0 ) * ( 1.0 - learned.sure * ( brain.lethality.level >= 2 ? BOT_LEAD_STEADY_HIGH : BOT_LEAD_STEADY_LOW ) )
 	leadTime = min( leadTime * leadSkill, BOT_LEAD_MAX_TIME )
-	point = point + ( targetVel - bot.GetVelocity() ) * leadTime
+	// (Our own movement only counts until the shot is off: the round doesn't drift along with us.)
+	point = point + targetVel * leadTime - bot.GetVelocity() * min( leadTime, BOT_AIM_LEAD_TIME )
+	if ( learnKey != null && !IsRodeoing( target ) )
+		brain.leadAim = { time = Time(), key = learnKey, base = leadBase, used = leadTime, flight = leadBase - BOT_AIM_LEAD_TIME, target = target, vel = targetVel }
 	if ( sniper )
 		point = point + Vector( 0, 0, BotGetSniperDrop( activeWeapon, Distance( eye, point ) ) )
+	else if ( speed > 0.0 && activeWeapon.GetWeaponClassName() == BOT_FO_BOW )
+	{
+		local flight = Distance( eye, point ) / speed
+		point = point + Vector( 0, 0, 0.5 * GetBowBallistics( activeWeapon ).gravity * flight * flight )
+	}
 
 	local angles = VectorToAngles( point - eye )
 	brain.aimIdealYaw = angles.y
 	brain.aimIdealPitch = NormalizeYaw( angles.x )
+	if ( !inTitan )
+		TrackTarget( brain, target, leadSkill )
 	AimTowards( brain, angles.y + brain.aimErrYaw, NormalizeYaw( angles.x ) + brain.aimErrPitch )
+}
+
+// Learning to lead: "lead_<weapon>_<distance band>" (the weapons that hit at once share one), or null for
+// the ones that steer their own shots.
+function GetLeadLearnKey( weapon, speed, dist, inTitan )
+{
+	if ( !IsValid( weapon ) )
+		return null
+	local fireMode = GetWeaponFireMode( weapon )
+	if ( fireMode == "lock" || fireMode == "guided" || fireMode == "smart" )
+		return null
+	local band = 4
+	if ( dist < 600.0 )
+		band = 0
+	else if ( dist < 1200.0 )
+		band = 1
+	else if ( dist < 2000.0 )
+		band = 2
+	else if ( dist < 3000.0 )
+		band = 3
+	return "lead_" + ( speed > 0.0 ? weapon.GetWeaponClassName() : ( inTitan ? "titanhitscan" : "hitscan" ) ) + "_" + band
+}
+
+// { add = seconds to add to the computed lead, sure = 0..1, how much we have seen of it }. Nothing learned yet: 0, 0.
+function GetLearnedLead( key, flight )
+{
+	local result = { add = 0.0, sure = 0.0 }
+	if ( key == null || !( "PilotBotsLearning" in getroottable() ) || ::PilotBotsLearning.aim == null
+		|| !( key in ::PilotBotsLearning.aim.values ) )
+		return result
+	local nums = ::PilotBotsLearning.aim.values[ key ]
+	if ( nums.len() < 2 || nums[ 1 ] <= 0.0 )
+		return result
+	local limit = BOT_LEAD_LEARN_MAX_BASE + flight * BOT_LEAD_LEARN_MAX_FLIGHT
+	result.add = BotClamp( nums[ 0 ] / ( nums[ 1 ] + BOT_LEAD_LEARN_PRIOR ), -limit, limit )
+	result.sure = nums[ 1 ] / ( nums[ 1 ] + BOT_LEAD_LEARN_PRIOR )
+	return result
+}
+
+// Every shot at a moving target teaches the lead, hit or miss: where the gun pointed when it went off against where
+// the target was once the shot got that far. How far ahead or behind along the target's course, over its speed, is
+// the time the lead was off by. Kept per weapon and distance, for all bots, between matches. Runs every think, after
+// the aim is final.
+function UpdateLeadLearning( bot, brain, attacking )
+{
+	if ( !( "LearnLeadShot" in getroottable() ) )
+		return
+	local now = Time()
+
+	// The shots in the air: has it got there yet?
+	for ( local i = brain.leadShots.len() - 1; i >= 0; i-- )
+	{
+		local shot = brain.leadShots[ i ]
+		local gone = !IsValid( shot.target ) || !IsAlive( shot.target )
+		local pos = gone ? null : shot.target.GetOrigin()
+		if ( now - shot.lastTime > BOT_LEAD_LEARN_STALE || ( pos != null && Distance( pos, shot.lastPos ) > 500.0 ) )
+		{
+			brain.leadShots.remove( i )		// (lost track of it, or it's somewhere else altogether: respawned)
+			continue
+		}
+		if ( now < shot.due && !gone )
+		{
+			shot.lastPos = pos
+			shot.lastTime = now
+			continue
+		}
+		// (Dead by now, often by this very shot: it would have gone straight on. Dropping those would teach from
+		// the misses only.)
+		local at = shot.lastPos
+		if ( gone )
+			at = shot.lastPos + shot.vel * max( shot.due - shot.lastTime, 0.0 )
+		else if ( now > shot.lastTime )
+			at = shot.lastPos + ( pos - shot.lastPos ) * BotClamp( ( shot.due - shot.lastTime ) / ( now - shot.lastTime ), 0.0, 1.0 )
+		brain.leadShots.remove( i )
+
+		local toTarget = at - shot.eye
+		local miss = toTarget - shot.dir * ( Length2D( toTarget ) / max( Length2D( shot.dir ), 0.05 ) )
+		local limit = 0.25 + shot.flight
+		local late = BotClamp( ( miss.x * shot.across.x + miss.y * shot.across.y ) / shot.speed, -limit, limit )
+		LearnLeadShot( shot.key, shot.used + late - shot.base, shot.speed )
+	}
+
+	// Did the last think's trigger press go off?
+	local weapon = bot.GetActiveWeapon()
+	local clip = -1
+	local weaponClass = null
+	if ( IsValid( weapon ) )
+	{
+		weaponClass = weapon.GetWeaponClassName()
+		clip = weapon.GetWeaponPrimaryClipCount()
+	}
+	local last = brain.leadLast
+	brain.leadLast = null
+	if ( last != null && last.weaponClass == weaponClass && clip < last.clip && now - last.time < BOT_LEAD_LEARN_STALE && IsValid( last.aim.target ) )
+	{
+		local dir = Vector( last.pitch, last.yaw, 0 ).AnglesToForward()
+		local flat = max( Length2D( dir ), 0.05 )
+		local perp = Vector( -dir.y / flat, dir.x / flat, 0 )
+		local speed = last.aim.vel.x * perp.x + last.aim.vel.y * perp.y
+		if ( speed < 0.0 )
+		{
+			perp = perp * -1.0
+			speed = -speed
+		}
+		if ( speed >= BOT_LEAD_LEARN_MIN_SPEED )
+		{
+			// (Automatic fire goes off all through the think: its middle.)
+			local delay = IsSemiAutoWeapon( weapon ) ? 0.02 : BOT_THINK_INTERVAL * 0.5
+			brain.leadShots.append( { key = last.aim.key, target = last.aim.target, vel = last.aim.vel, across = perp, speed = speed,
+				eye = last.eye, dir = dir, used = last.aim.used, base = last.aim.base, flight = last.aim.flight,
+				due = last.time + delay + last.aim.flight, lastPos = last.pos, lastTime = last.time } )
+		}
+	}
+	// (A shot already due is worked out next think: the target's position is known on both sides of it then.)
+
+	// This think's aim, if it's really at a target and close to where it was meant to be.
+	if ( attacking && clip > 0 && brain.leadAim != null && brain.leadAim.time == now
+		&& GetAimAngleOff( brain, Vector( brain.aimIdealPitch, brain.aimIdealYaw, 0 ) ) <= BOT_LEAD_LEARN_MAX_OFF )
+		brain.leadLast = { aim = brain.leadAim, weaponClass = weaponClass, clip = clip, time = now, eye = bot.EyePosition(),
+			yaw = brain.yaw, pitch = brain.pitch, pos = brain.leadAim.target.GetOrigin() }
+}
+
+// AimTowards only closes part of the gap each think, so the aim stayed behind a target running across: the lead was
+// worked out, but the gun never got to it. This moves the view along with the aim point first, at its speed across
+// the view so far. That speed is picked up over a few thinks, so a change of direction still throws the aim off.
+// How much of it goes by how well this bot leads.
+function TrackTarget( brain, target, leadSkill )
+{
+	local now = Time()
+	local dt = now - brain.trackTime
+	if ( brain.trackTarget != target || dt > BOT_THINK_INTERVAL * 3 )
+	{
+		brain.trackTarget = target
+		brain.trackYawRate = 0.0
+		brain.trackPitchRate = 0.0
+	}
+	else if ( dt > 0.0 )
+	{
+		brain.trackYawRate += ( NormalizeYaw( brain.aimIdealYaw - brain.trackYaw ) / dt - brain.trackYawRate ) * BOT_AIM_TRACK_SMOOTH
+		brain.trackPitchRate += ( ( brain.aimIdealPitch - brain.trackPitch ) / dt - brain.trackPitchRate ) * BOT_AIM_TRACK_SMOOTH
+		local share = BotClamp( leadSkill, 0.0, 1.0 ) * ( brain.skill.leadMin > 0.0 ? 1.0 : BOT_AIM_TRACK_LOW )
+		local limit = brain.skill.turnSpeed * 0.5
+		brain.yaw = NormalizeYaw( brain.yaw + BotClamp( brain.trackYawRate * dt * share, -limit, limit ) )
+		brain.pitch = BotClamp( brain.pitch + BotClamp( brain.trackPitchRate * dt * share, -limit, limit ), -89.0, 89.0 )
+	}
+	brain.trackTime = now
+	brain.trackYaw = brain.aimIdealYaw
+	brain.trackPitch = brain.aimIdealPitch
 }
 
 // Projectile speed of a weapon for leading shots, or 0 for hitscan / unknown.
@@ -13864,11 +15033,47 @@ function BotGetProjectileSpeed( weapon )
 	local weaponClass = weapon.GetWeaponClassName()
 	if ( weaponClass == BOT_SNIPER_CLASS )
 		return GetSniperBallistics( weapon ).speed
+	if ( weaponClass == BOT_FO_BOW )
+		return GetBowArrowSpeed( weapon )
 	return weaponClass in file.projectileSpeeds ? file.projectileSpeeds[ weaponClass ] : 0.0
 }
 
-// The Kraber's round, from its weapon file (read once, logged): speed (0 = hitscan), how hard it
-// drops, and the bolt cycle between shots.
+// Frontier Overhaul's Bocek, from its weapon file (read once): arrow speed with no draw and with a full
+// one, the seconds a full draw takes, and how hard the arrow drops.
+function GetBowBallistics( weapon )
+{
+	if ( "bowBallistics" in file )
+		return file.bowBallistics
+	local info = { slow = 0.0, fast = 0.0, chargeTime = 0.0, drawTime = 0.0, gravity = 0.0 }
+	try
+	{
+		info.slow = weapon.GetWeaponInfoFileKeyField( "projectile_launch_speed" ).tofloat()
+		info.fast = weapon.GetWeaponInfoFileKeyField( "projectile_launch_speed_full_charge" ).tofloat()
+		info.chargeTime = weapon.GetWeaponInfoFileKeyField( "charge_time" ).tofloat()
+		info.drawTime = weapon.GetWeaponInfoFileKeyField( "bow_draw_time" ).tofloat()
+		info.gravity = GetConVarFloat( "sv_gravity" ) * weapon.GetWeaponInfoFileKeyField( "projectile_gravity_scale" ).tofloat()
+	}
+	catch ( e ) {}
+	file.bowBallistics <- info
+	return info
+}
+
+// The arrow's speed if it were let go now, as the bow's own script works it out (GetBowDraw, FireArrow).
+function GetBowArrowSpeed( weapon )
+{
+	local info = GetBowBallistics( weapon )
+	local draw = 0.0
+	if ( info.drawTime > 0.0 && info.fast > info.slow )
+	{
+		try { draw = min( 1.0, weapon.GetWeaponChargeFraction() * info.chargeTime / info.drawTime ) }
+		catch ( e ) {}
+	}
+	return info.slow + ( info.fast - info.slow ) * draw
+}
+
+// The Kraber's round, from its weapon file (read once, logged): speed, how hard it drops, and the
+// bolt cycle between shots. The game's file has no speed (it was taken for hitscan, and every shot at
+// a moving target went behind it): BOT_SNIPER_BOLT_SPEED then, with no drop.
 function GetSniperBallistics( weapon )
 {
 	if ( "sniperBallistics" in file )
@@ -13886,6 +15091,8 @@ function GetSniperBallistics( weapon )
 		info.speed = raw.projectile_launch_speed.tofloat()
 	else if ( raw.bolt_speed != null && raw.bolt_speed.tofloat() > 0.0 )
 		info.speed = raw.bolt_speed.tofloat()
+	else
+		info.speed = BOT_SNIPER_BOLT_SPEED
 	if ( info.speed > 0.0 && raw.bolt_gravity_enabled != null && raw.bolt_gravity_enabled.tointeger() != 0 )
 	{
 		local scale = 1.0
@@ -13938,8 +15145,7 @@ function AimTowards( brain, desiredYaw, desiredPitch )
 	brain.pitch = BotClamp( brain.pitch + pitchStep, -89.0, 89.0 )
 }
 
-// Hold ADS for shots at range. The button bit is probed in game: while unconfirmed, a bot that
-// wants to aim holds the current candidate and the next think checks whether the weapon saw it.
+// Hold ADS for shots at range.
 function UpdateAds( bot, brain, isTitan, hasVisibleTarget )
 {
 	local weapon = bot.GetActiveWeapon()
@@ -13966,44 +15172,14 @@ function UpdateAds( bot, brain, isTitan, hasVisibleTarget )
 	local needsAds = ( !isTitan && ( fireMode == "lock" || fireMode == "guided" || fireMode == "sniper" ) ) || weaponClass == BOT_AS_LEGION_GUN
 	local dist = Distance( bot.GetOrigin(), brain.target.GetOrigin() )
 	local tooClose = dist < ( isTitan ? BOT_TITAN_MELEE_RUSH_DIST * 1.5 : BOT_ADS_MIN_DIST )
-	if ( ( tooClose && !needsAds ) || Time() - brain.targetAcquiredTime < brain.skill.reaction * 0.5
+	if ( ( tooClose && !needsAds ) || brain.gunless || IsTooCloseForLauncher( bot, brain ) || Time() - brain.targetAcquiredTime < brain.skill.reaction * 0.5
 		|| Time() - brain.weaponSwitchTime < BOT_WEAPON_DEPLOY_TIME )
 	{
 		brain.adsHeldBit = 0
 		return 0
 	}
 
-	if ( file.adsBit == null )
-	{
-		// Held the candidate since last think: did it register?
-		local candidate = file.adsCandidates[ file.adsProbeIndex ]
-		if ( brain.adsHeldBit == candidate )
-		{
-			if ( weapon.IsWeaponAdsButtonPressed() )
-			{
-				file.adsBit = candidate
-				printt( "BotAI: ADS button bit is", candidate )
-			}
-			else if ( ++file.adsProbeFails >= BOT_ADS_PROBE_CHECKS )
-			{
-				file.adsProbeFails = 0
-				file.adsProbeIndex++
-				if ( file.adsProbeIndex >= file.adsCandidates.len() )
-				{
-					file.adsBit = 0
-					printt( "BotAI: no ADS button bit found, bots will hipfire" )
-					brain.adsHeldBit = 0
-					return 0
-				}
-			}
-		}
-		brain.adsHeldBit = file.adsBit != null ? file.adsBit : file.adsCandidates[ file.adsProbeIndex ]
-	}
-	else
-	{
-		brain.adsHeldBit = file.adsBit
-	}
-
+	brain.adsHeldBit = file.adsBit
 	brain.wantAds = true
 	return brain.adsHeldBit
 }
@@ -14023,7 +15199,9 @@ function WeaponBlocksAds( weapon )
 		local searchAngle = weapon.GetWeaponInfoFileKeyField( "smart_ammo_search_angle" )
 		local adsLock = weapon.GetWeaponInfoFileKeyField( "smart_ammo_allow_ads_lock" )
 		local fireMode = GetWeaponFireMode( weapon )
-		blocks = searchAngle != null && ( adsLock == null || adsLock.tointeger() == 0 ) && fireMode != "lock" && fireMode != "guided"
+		// (Only where the file says no lock in ADS: the Kraber and the Valkyrie have a search angle too, for a mod.
+		// Taken for smart pistols, they never went to the sights, and a Kraber doesn't fire without them.)
+		blocks = searchAngle != null && adsLock != null && adsLock.tointeger() == 0 && fireMode != "lock" && fireMode != "guided"
 	}
 	catch ( e ) {}
 	file.noAds[ weaponClass ] <- blocks
@@ -14105,6 +15283,8 @@ function UpdateReload( bot, brain, inFight )
 		return 0
 	local weapon = bot.GetActiveWeapon()
 	if ( !IsValid( weapon ) )
+		return 0
+	if ( brain.gunless )
 		return 0
 	local clip = weapon.GetWeaponPrimaryClipCount()
 	if ( clip == 0 )
@@ -14196,6 +15376,43 @@ function BotTestName( ent )
 	if ( !IsValid( ent ) )
 		return "null"
 	return ent.IsPlayer() ? ent.GetPlayerName() + ( ent.IsTitan() ? "(titan)" : "(pilot)" ) : ent.GetClassname()
+}
+
+// Executing someone: the animation has our body and the first person camera, lined up with the point it plays from
+// (CreateMeleeScriptMoverBetweenEnts: from the attacker to the victim), which is also our parent for its length. The
+// brain kept aiming at whoever was around meanwhile, and in the kill replay the view was pulled off the execution. A
+// human looks at the victim when it starts, so the bot does until it ends.
+function BotUpdateExecuting( bot, brain )
+{
+	local ref = bot.GetParent()
+	local state = bot.PlayerMelee_GetState()
+	if ( !IsValid( ref ) || !bot.ContextAction_IsActive()
+		|| ( state != PLAYER_MELEE_STATE_TITAN_EXECUTION && state != PLAYER_MELEE_STATE_HUMAN_EXECUTION ) )
+	{
+		if ( "pilotBotsExecuting" in bot.s )
+			delete bot.s.pilotBotsExecuting
+		return false
+	}
+	local angles = ref.GetAngles()
+	if ( !( "pilotBotsExecuting" in bot.s ) )
+	{
+		bot.s.pilotBotsExecuting <- { start = Time(), logged = false }
+	}
+	else if ( !bot.s.pilotBotsExecuting.logged && Time() - bot.s.pilotBotsExecuting.start > 1.0 )
+	{
+		// Once per execution, well into it: the view held, what the eyes, body and first person arms really have.
+		bot.s.pilotBotsExecuting.logged = true
+		local eye = bot.EyeAngles()
+		local proxy = bot.GetFirstPersonProxy()
+		local arms = IsValid( proxy ) ? proxy.GetAngles().y : 999.0
+		if ( "PilotBots_Log" in getroottable() )
+			PilotBots_Log( format( "execution by %s at %.1f: view held at p%.0f y%.0f, eye p%.0f y%.0f, body y%.0f, arms y%.0f", bot.GetPlayerName(),
+				Time().tofloat(), angles.x.tofloat(), angles.y.tofloat(), eye.x.tofloat(), eye.y.tofloat(), bot.GetAngles().y.tofloat(), arms.tofloat() ) )
+	}
+	brain.pitch = angles.x
+	brain.yaw = angles.y
+	BotSetInput( bot, 0.0, 0.0, brain.pitch.tofloat(), brain.yaw.tofloat(), 0 )
+	return true
 }
 
 // The victim of a melee execution: R1Delta marks it with s.meleeExecutionAttacker for the length of the animation
@@ -14314,6 +15531,77 @@ function UpdateWeaponChoice( bot, brain, isTitan )
 	brain.nextWeaponSwitchTime = Time() + BOT_WEAPON_HOLD_TIME
 }
 
+// Gun Game leaves bots with weapons that are little use up close: at the knife level an unloaded pistol (see
+// PilotBots_GunGameGiveKnife), and launchers against pilots. They run in and kick from farther out then.
+function UpdateMeleeRush( bot, brain, isTitan, targetIsTitan )
+{
+	brain.gunless = false
+	brain.meleeRushDist = 0.0
+	if ( isTitan || GameRules.GetGameMode() != "gg" )
+		return
+	local active = bot.GetActiveWeapon()
+	if ( !IsValid( active ) )
+		return
+
+	local hasAmmo = false
+	foreach ( weapon in bot.GetMainWeapons() )
+	{
+		if ( BotWeaponHasAmmo( bot, weapon ) )
+			hasAmmo = true
+	}
+	if ( !hasAmmo )
+	{
+		brain.gunless = true
+		brain.meleeRushDist = BOT_GUNLESS_RUSH_DIST
+	}
+	else if ( !targetIsTitan && ( BotWeaponClass( active ) == "mp_weapon_rocket_launcher" || BotWeaponClass( active ) == BOT_MGL_CLASS ) )
+		brain.meleeRushDist = max( BOT_LAUNCHER_RUSH_DIST, GetLauncherSafeDist( active ) + BOT_LAUNCHER_RUSH_MARGIN )
+}
+
+// How far the explosion of this weapon reaches, mods included (0 if unknown).
+function GetWeaponBlastRadius( weapon )
+{
+	local radius = null
+	try { radius = weapon.GetWeaponModSetting( "explosionradius" ) }
+	catch ( e ) {}
+	return radius != null ? radius.tofloat() : 0.0
+}
+
+function GetLauncherSafeDist( weapon )
+{
+	return max( BOT_LAUNCHER_MIN_DIST, GetWeaponBlastRadius( weapon ) + BOT_LAUNCHER_BLAST_MARGIN )
+}
+
+// Gun Game, a launcher in hand and a pilot right here: the kick, not a shot at our own feet.
+function IsTooCloseForLauncher( bot, brain )
+{
+	if ( brain.meleeRushDist <= 0.0 || brain.gunless || brain.target == null || !IsValid( brain.target ) )
+		return false
+	local weapon = bot.GetActiveWeapon()
+	if ( !IsValid( weapon ) )
+		return false
+	local minDist = GetLauncherSafeDist( weapon )
+	if ( fabs( brain.target.GetOrigin().z - bot.GetOrigin().z ) >= BOT_MELEE_MAX_HEIGHT_DIFF )
+		minDist *= BOT_LAUNCHER_HEIGHT_SCALE
+	return Distance( bot.GetOrigin(), brain.target.GetOrigin() ) < minDist
+}
+
+// On foot with the Grenade Launcher (any mode) or, in Gun Game, the Archer: would this shot go off in our own
+// face? (Target too close, or a wall or the ground in the line of fire within the blast.)
+function IsLauncherShotUnsafe( bot, brain, weapon )
+{
+	if ( bot.IsTitan() || !IsValid( weapon ) )
+		return false
+	local weaponClass = BotWeaponClass( weapon )
+	if ( weaponClass != BOT_MGL_CLASS && !( weaponClass == "mp_weapon_rocket_launcher" && brain.meleeRushDist > 0.0 ) )
+		return false
+	if ( IsTooCloseForLauncher( bot, brain ) )
+		return true
+	local eye = bot.EyePosition()
+	local ahead = eye + Vector( brain.pitch, brain.yaw, 0 ).AnglesToForward() * GetWeaponBlastRadius( weapon )
+	return TraceLine( eye, ahead, bot, TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE ).fraction < 1.0
+}
+
 // The Charge Rifle counts too: R1Delta's own mp_weapon_defender.txt has no "is_anti_titan" key
 // (Frontier Overhaul's copy does), so without the class check bots never took it out against titans.
 function IsAntiTitanWeapon( weapon )
@@ -14411,7 +15699,8 @@ function GetWeaponFireMode( weapon )
 	if ( weaponClass == "mp_weapon_rocket_launcher" )
 	{
 		local guided = false
-		try { guided = weapon.HasMod( "guided_missile" ) }
+		// (Frontier Overhaul's launcher only knows its own mod: with the stock name it still needs a lock.)
+		try { guided = weapon.HasMod( PilotBots_GuidedMissileMod() ) }
 		catch ( e ) {}
 		return guided ? "guided" : "lock"
 	}
@@ -14592,6 +15881,8 @@ function UpdateAbilities( bot, brain, isTitan, hasVisibleTarget )
 		AimLob( bot, brain, throwAt, profile )
 	pressed = pressed | BOT_IN_OFFHAND_ORDNANCE
 	brain.nextOrdnanceTime = now + RandomFloat( BOT_ORDNANCE_COOLDOWN_MIN, BOT_ORDNANCE_COOLDOWN_MAX ) * brain.lethality.pilot.grenadeCooldownScale
+	if ( brain.gunless && "straight" in profile )
+		brain.nextOrdnanceTime = now + RandomFloat( BOT_GUNLESS_KNIFE_MIN, BOT_GUNLESS_KNIFE_MAX )
 	return pressed
 }
 
@@ -15634,7 +16925,14 @@ function UpdateMelee( bot, brain, isTitan, hasVisibleTarget )
 		return
 
 	if ( !bot.PlayerMelee_CanMelee() || bot.PlayerMelee_GetState() != PLAYER_MELEE_STATE_NONE )
+	{
+		if ( Time() >= brain.nextMeleeLog )
+		{
+			brain.nextMeleeLog = Time() + BOT_MELEE_LOG_INTERVAL
+			BotGunGameMeleeLog( bot, "refused by the game (can melee " + bot.PlayerMelee_CanMelee() + ", state " + bot.PlayerMelee_GetState() + ")" )
+		}
 		return
+	}
 
 	// Checked live (not from the half-second titan scan) since a swing is about to go out: a titan
 	// that just walked up must not catch the kick.
@@ -15648,6 +16946,15 @@ function UpdateMelee( bot, brain, isTitan, hasVisibleTarget )
 			target.GetWorldSpaceCenter().z - bot.EyePosition().z, brain.pitch ) )
 	CodeCallback_OnMeleePressed( bot )
 	thread BotMeleeFollowUp( bot, brain, target )
+}
+
+// Gun Game: how the kicks go, with what in hand (bots were seen not hitting with the Archer out).
+function BotGunGameMeleeLog( bot, text )
+{
+	if ( bot.IsTitan() || GameRules.GetGameMode() != "gg" || !( "PilotBotsLog" in getroottable() ) )
+		return
+	local weapon = bot.GetActiveWeapon()
+	PilotBotsLog( "Gun Game kick: " + bot.GetPlayerName() + " " + text + ", holding " + ( IsValid( weapon ) ? weapon.GetWeaponClassName() : "nothing" ) )
 }
 
 // The swing hits what a short trace along the view finds (PlayerMelee_AttackTrace). A human's view is
@@ -15669,6 +16976,37 @@ function BotMeleeSnapAim( bot, brain, target )
 // never connects, and the bot swings again forever at point blank. Fire the same callback
 // during the swing (it's a no-op once something was hit), and if swings still keep missing,
 // stop meleeing for a while and go back to shooting.
+// On foot: the kick's own trace is short (75) and thin. A human's kick reaches farther, as the client's melee aim
+// assist pulls them onto the target (looked for at 1.65 to 2.5 times that range); bots have no client, and most of
+// their kicks at a moving pilot hit nothing. What the trace misses lands here instead: the target of the swing,
+// still an enemy, in sight and within BOT_PILOT_KICK_REACH. True if that killed it. Same damage as HumanAttackHumanSized (_melee_shared.nut).
+function BotKickLands( bot, target )
+{
+	if ( bot.IsTitan() || !IsAlive( bot ) || !IsValid( target ) || !IsAlive( target ) )
+		return false
+	if ( IsTitanEntity( target ) || !target.IsHumanSized() || !BotIsEnemy( bot, target ) || IsRodeoing( target ) )
+		return false
+	if ( target.IsPlayer() && target.ContextAction_IsActive() )
+		return false
+	if ( Distance( bot.GetOrigin(), target.GetOrigin() ) > BOT_PILOT_KICK_REACH || !CanSee( bot, bot.EyePosition(), target ) )
+		return false
+	if ( bot.PlayerMelee_IsAttackActive() )
+		bot.PlayerMelee_SetAttackHitEntity( target )
+	target.TakeDamage( target.GetHealth() + 1, bot, bot, { scriptType = damageTypes.HumanMelee, damageType = DMG_MELEE_ATTACK, damageSourceId = eDamageSourceId.human_melee } )
+	return !IsValid( target ) || !IsAlive( target )
+}
+
+// On foot, the swing ended on something (hit) or in an execution. Only a dead target counts: two bots kicked each
+// other for half a minute with every swing "connecting" and neither dying. One still alive gets the kick from here.
+function BotKickResult( bot, target, what )
+{
+	if ( !IsValid( target ) || !IsAlive( target ) )
+		return { connected = true, how = " (" + what + ")" }
+	if ( BotKickLands( bot, target ) )
+		return { connected = true, how = " (from script after " + what + ")" }
+	return { connected = false, how = " (" + what + ", target survived)" }
+}
+
 function BotMeleeFollowUp( bot, brain, target )
 {
 	bot.EndSignal( "OnDeath" )
@@ -15676,6 +17014,9 @@ function BotMeleeFollowUp( bot, brain, target )
 	bot.EndSignal( "Disconnected" )
 
 	local connected = false
+	local how = ""
+	local startDist = Distance( bot.GetOrigin(), target.GetOrigin() )
+	local swinging = bot.PlayerMelee_IsAttackActive()
 	local endTime = Time() + BOT_MELEE_SWING_TIME
 	wait BOT_MELEE_HIT_DELAY
 	while ( Time() < endTime )
@@ -15684,10 +17025,22 @@ function BotMeleeFollowUp( bot, brain, target )
 		if ( bot.ContextAction_IsActive() )
 		{
 			connected = true
+			if ( !bot.IsTitan() )
+			{
+				local giveUp = Time() + BOT_KICK_EXECUTION_TIME
+				while ( bot.ContextAction_IsActive() && Time() < giveUp )
+					wait 0.1
+				local result = BotKickResult( bot, target, "execution" )
+				connected = result.connected
+				how = result.how
+			}
 			break
 		}
 		if ( !bot.PlayerMelee_IsAttackActive() )
+		{
+			how = swinging ? " (swing cut short)" : " (no swing)"
 			break
+		}
 		// The pilot swatted at mid-air got on during the swing: no hit (it would land on the rider,
 		// and the push throws it far). Counted as connected so it isn't a miss.
 		if ( bot.IsTitan() && IsRiderNear( bot, brain ) )
@@ -15700,9 +17053,25 @@ function BotMeleeFollowUp( bot, brain, target )
 			BotMeleeSnapAim( bot, brain, target )
 			CodeCallback_OnMeleeAttackAnimEvent( bot )
 		}
-		if ( IsValid( bot.PlayerMelee_GetAttackHitEntity() ) )
+		// The swing can end during the callback above: asking for the
+		// hit entity outside a swing is a script error that stopped this thread.
+		local hit = bot.PlayerMelee_IsAttackActive() ? bot.PlayerMelee_GetAttackHitEntity() : null
+		if ( IsValid( hit ) )
 		{
 			connected = true
+			// (Someone else killed by it is fine too.)
+			if ( !bot.IsTitan() && !( hit != target && ( hit.IsPlayer() || hit.IsNPC() ) && !IsAlive( hit ) ) )
+			{
+				local result = BotKickResult( bot, target, "hit " + ( hit == target ? "the target" : hit.GetClassname() ) )
+				connected = result.connected
+				how = result.how
+			}
+			break
+		}
+		if ( BotKickLands( bot, target ) )
+		{
+			connected = true
+			how = " (from script)"
 			break
 		}
 		wait 0.05
@@ -15710,6 +17079,11 @@ function BotMeleeFollowUp( bot, brain, target )
 
 	if ( bot.IsTitan() )
 		BotTestLog( bot.GetPlayerName() + " titan punch " + ( connected ? "connected" : "missed" ) + " (" + BotTestName( target ) + ")" )
+	local targetText = "target gone"
+	if ( IsValid( target ) )
+		targetText = BotTestName( target ) + ( IsAlive( target ) ? " alive" : " dead" ) + ( target.GetTeam() == bot.GetTeam() ? ", same team" : ", other team" )
+			+ format( ", distance %.0f to %.0f", startDist, Distance( bot.GetOrigin(), target.GetOrigin() ) )
+	BotGunGameMeleeLog( bot, ( connected ? "connected" : "missed" ) + how + " on " + targetText )
 	if ( connected )
 	{
 		brain.meleeMisses = 0
@@ -15718,7 +17092,7 @@ function BotMeleeFollowUp( bot, brain, target )
 	if ( ++brain.meleeMisses >= BOT_MELEE_MAX_MISSES )
 	{
 		brain.meleeMisses = 0
-		brain.meleeBlockedUntil = Time() + RandomFloat( BOT_MELEE_BLOCK_MIN, BOT_MELEE_BLOCK_MAX )
+		brain.meleeBlockedUntil = Time() + ( brain.meleeRushDist > 0.0 ? BOT_RUSH_MELEE_BLOCK : RandomFloat( BOT_MELEE_BLOCK_MIN, BOT_MELEE_BLOCK_MAX ) )
 	}
 }
 

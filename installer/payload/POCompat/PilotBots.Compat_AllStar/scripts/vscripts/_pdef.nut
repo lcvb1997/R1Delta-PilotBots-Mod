@@ -2189,7 +2189,7 @@ function InitPersistence()
 	//R1.5 AllStars
 	AddPersistenceKey( "AS_Init_Version", "int" )
 	AddPersistenceKey( "AS_Relic_Start_Complete", "bool" )
-	AddPersistenceKey( "AS_PilotSkin", "string" )
+	AddPersistenceKey( "AS_PilotSkin", "int" )
 
 }
 function IsDelta() {

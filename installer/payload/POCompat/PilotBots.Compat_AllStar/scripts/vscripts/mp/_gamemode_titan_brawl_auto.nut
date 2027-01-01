@@ -50,13 +50,19 @@ function TitanBrawlAuto_Init()
 
 
     // --- Seed pools under level.* (no :: globals) ---
-    level.autoTitanSettings <- ["titan_atlas", "titan_ogre", "titan_stryder"]
+    level.autoTitanSettings <- [ "titan_atlas", "titan_ogre", "titan_stryder", "titan_legion", "titan_scorch", "titan_ronin", "titan_northstar", "titan_ion", "titan_tone" ]
 
 	// Health values for each titan class
 	level.autoTitanHealthValues <- {
 		titan_atlas = 8000,
-		titan_ogre = 11500,
+		titan_ogre = 10500,
 		titan_stryder = 5500,
+        titan_ion = 8000,
+		titan_tone = 9250,
+		titan_ronin = 3000,
+        titan_northstar = 3000,
+		titan_legion = 13000,
+		titan_scorch = 13000,
 	}
 
 	level.autoTitanWeaponPool <- [
@@ -74,7 +80,7 @@ function TitanBrawlAuto_Init()
 		mp_titanweapon_xo16 = ["accelerator", "extended_ammo", "fast_reload"],
 		mp_titanweapon_40mm = ["burst", "extended_ammo", "fast_reload"],
 		mp_titanweapon_rocket_launcher = ["extended_ammo", "rapid_fire_missiles"],
-		mp_titanweapon_sniper = ["extended_ammo", "instant_shot", "fast_reload"],
+		mp_titanweapon_sniper = ["extended_ammo", "instant_shot", "fast_reload", "auto_rifle"],
 		mp_titanweapon_triple_threat = ["extended_ammo", "mine_field"],
 		mp_titanweapon_arc_cannon = ["capacitor"],
 		mp_titanweapon_shotgun = ["extended_ammo"]
@@ -90,7 +96,7 @@ function TitanBrawlAuto_Init()
 
     // Names from respawnKillInfected in _persistentdata.nut
 	level.autoTitanUnusedNames <- [
-		"OnlyTBAGS", "Donutlord", "Echo", "Sigm@theOgre", "ShockStryder88", "ATLASATLASATLAS",
+		"OnlyTBAGS", "Donutlord", "Echo's Shadow", "Sigm@theOgre", "ShockStryder88", "ATLASATLASATLAS",
         "mispeld", "Professional_AutoTitan", "AutoTitan the Grafted", "tITANrISE", "TangoTango7474",
         "Missiles4Dayz", "KentuckyFriedStryders", "3OgresInATrenchCoat", "TheFatandtheFurious"
 	]

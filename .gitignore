@@ -3,5 +3,7 @@ build/
 release/
 installer/ferramentas/
 installer/payload/POMotorNativoBots/
+# Titan paint addon, 160 MB, made by test/titan-paint
+installer/payload/POTitanPaint/
 *.pbtmp
 logs dos jogadores/

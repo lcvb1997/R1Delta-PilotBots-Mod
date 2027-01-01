@@ -1,0 +1,317 @@
+// Titan paint, menus: the TITAN PAINT button of the Titan loadout and the paint picker it opens
+// (titanpaintselect.menu, laid out like the game's insignia picker).
+//
+// Autoruns load after the game's own menus are set up, so the picker is added here and no script of the game is
+// replaced. Each custom loadout has its color. The server saves them (sv_titanpaint.nut).
+::TitanPaintUI <- {
+	menu = null,
+	current = -1,	// of the loadout being edited
+	colors = {},	// custom loadout number -> color, -1 for none
+	server = {},	// the same, as the server we are on has them
+	names = [ @NAMES@ ],
+	titles = [ @TITLES@ ],
+	order = [ @ORDER@ ],	// the colors in the order of the menu, similar ones together
+	titans = { titan_atlas = "atlas", titan_ogre = "ogre", titan_stryder = "stryder" },	// setFile -> pictures
+	titan = "atlas",	// of the loadout being edited
+	footer = null,
+	row = 0,		// first row of paints the buttons show
+	rows = @ROWS@,	// the last one it can be
+	slot = 0,		// the button with the focus
+	listButton = null,	// the button with the focus in a list of Titan loadouts, null until one gets it
+}
+
+const TITANPAINT_COLUMNS = @COLUMNS@
+// The slider of the game works on a setting. This one belongs to the private match menu, which sets it itself each time
+// it opens; it gets its value back when the picker closes.
+const TITANPAINT_SLIDER = "pm_titan_rebuild"
+
+// Choice 0 is "no paint", the others are the colors in the order of the menu. The buttons show the choices from the row
+// the slider is at.
+::TitanPaintUI_ChoiceColor <- function( choice )
+{
+	return choice == 0 ? -1 : TitanPaintUI.order[ choice - 1 ]
+}
+
+::TitanPaintUI_ColorChoice <- function( color )
+{
+	foreach ( index, other in TitanPaintUI.order )
+	{
+		if ( other == color )
+			return index + 1
+	}
+	return 0
+}
+
+::TitanPaintUI_ButtonColor <- function( button )
+{
+	return TitanPaintUI_ChoiceColor( button.GetScriptID().tointeger() + TitanPaintUI.row * TITANPAINT_COLUMNS )
+}
+
+::TitanPaintUI_Name <- function( color )
+{
+	return color < 0 ? "none" : TitanPaintUI.names[ color ]
+}
+
+::TitanPaintUI_Picture <- function( titan, color )
+{
+	return "../ui/menu/pilotbots_paint/" + titan + "_" + TitanPaintUI_Name( color )
+}
+
+::TitanPaintUI_Show <- function( color )
+{
+	foreach ( elem in GetElementsByClassname( TitanPaintUI.menu, "TitanPaintPortrait" ) )
+		elem.SetImage( TitanPaintUI_Picture( TitanPaintUI.titan, color ) )
+	foreach ( elem in GetElementsByClassname( TitanPaintUI.menu, "TitanPaintName" ) )
+		elem.SetText( color < 0 ? "No paint" : TitanPaintUI.titles[ color ] )
+	foreach ( elem in GetElementsByClassname( TitanPaintUI.menu, "TitanPaintInUse" ) )
+	{
+		if ( color == TitanPaintUI.current )
+			elem.Show()
+		else
+			elem.Hide()
+	}
+}
+
+::TitanPaintUI_Update <- function( setFocus )
+{
+	foreach ( button in GetElementsByClassname( TitanPaintUI.menu, "TitanPaintSelectClass" ) )
+	{
+		local color = TitanPaintUI_ButtonColor( button )
+		button.GetChild( "DecalNormal" ).SetImage( "../ui/menu/pilotbots_paint/chip_" + TitanPaintUI_Name( color ) )
+		button.SetNew( false )
+		button.SetLocked( false )
+		button.SetSelected( color == TitanPaintUI.current )
+		if ( setFocus && color == TitanPaintUI.current )
+			button.SetFocused()
+	}
+	if ( setFocus )
+		TitanPaintUI_Show( TitanPaintUI.current )
+}
+
+// Only the buttons move: the Titan shown keeps its paint while the slider is dragged.
+::TitanPaintUI_ScrollTo <- function( row )
+{
+	row = row < 0 ? 0 : row > TitanPaintUI.rows ? TitanPaintUI.rows : row
+	if ( row == TitanPaintUI.row )
+		return
+	TitanPaintUI.row = row
+	TitanPaintUI_Update( false )
+}
+
+::TitanPaintUI_Wheel <- function( by )
+{
+	TitanPaintUI_ScrollTo( TitanPaintUI.row + by )
+	// the wheel puts another paint under the mouse
+	TitanPaintUI_Show( TitanPaintUI_ChoiceColor( TitanPaintUI.slot + TitanPaintUI.row * TITANPAINT_COLUMNS ) )
+	ClientCommand( TITANPAINT_SLIDER + " " + TitanPaintUI.row )
+}
+
+::TitanPaintUI_WheelUp <- function( ... ) { TitanPaintUI_Wheel( -1 ) }
+::TitanPaintUI_WheelDown <- function( ... ) { TitanPaintUI_Wheel( 1 ) }
+
+// The color saved for a loadout, between Server and Synced, from the server, passed on by cl_titanpaint.nut when a map starts. What was picked in
+// this session stays.
+::TitanPaintUI_Saved <- function( loadout, color )
+{
+	TitanPaintUI.server[ loadout ] <- color
+	if ( !( loadout in TitanPaintUI.colors ) && color >= 0 && color < TitanPaintUI.names.len() )
+		TitanPaintUI.colors[ loadout ] <- color
+}
+
+::TitanPaintUI_Server <- function()
+{
+	TitanPaintUI.server = {}
+}
+
+// Our paints go with us to the server of a friend.
+::TitanPaintUI_Synced <- function()
+{
+	foreach ( loadout, color in TitanPaintUI.colors )
+	{
+		if ( color != ( loadout in TitanPaintUI.server ? TitanPaintUI.server[ loadout ] : -1 ) )
+			ClientCommand( "TitanPaintSet " + loadout + " " + color )
+	}
+}
+
+::TitanPaintUI_Loadout <- function()
+{
+	return GetMenu( "EditTitanLoadoutMenu" ).loadoutIDBeingEdited
+}
+
+// A color is picked before the match, not during it.
+::TitanPaintUI_Blocked <- function()
+{
+	if ( GetActiveLevel() != "mp_lobby" )
+		return "Titan paint: lobby only"
+	local loadout = UI_GetCustomTitanLoadout( TitanPaintUI_Loadout() )
+	return loadout != null && loadout.setFile in TitanPaintUI.titans ? null : "Titan paint: not for this Titan"
+}
+
+// The big Titan of the game's loadout menus, in the paint of the loadout. The game has just put its own picture there,
+// which stays for a loadout without paint.
+::TitanPaintUI_PaintLoadout <- function( menu, loadoutID )
+{
+	if ( !( loadoutID in TitanPaintUI.colors ) || TitanPaintUI.colors[ loadoutID ] < 0 )
+		return
+	local loadout = UI_GetCustomTitanLoadout( loadoutID )
+	if ( loadout == null || !( loadout.setFile in TitanPaintUI.titans ) )
+		return
+	local picture = TitanPaintUI_Picture( TitanPaintUI.titans[ loadout.setFile ], TitanPaintUI.colors[ loadoutID ] )
+	foreach ( elem in GetElementsByClassname( menu, "TitanChassisImage" ) )
+		elem.SetImage( picture )
+}
+
+// The custom loadout of a button in the lists of the lobby and of a match, null for a preset or a locked one.
+::TitanPaintUI_ListLoadout <- function( button )
+{
+	if ( button.IsLocked() )
+		return null
+	local custom
+	if ( button.GetParentMenu() == GetMenu( "TitanLoadoutsMenu" ) )
+		custom = button.GetScriptID().tointeger() >= UI_GetPresetTitanLoadouts().len()
+	else
+		custom = "isCustom" in button.s && button.s.isCustom
+	return custom ? button.loadoutID : null
+}
+
+::TitanPaintUI_ListFocused <- function( button )
+{
+	TitanPaintUI.listButton = button
+	thread TitanPaintUI_ListPaint( button )
+}
+
+::TitanPaintUI_ListPaint <- function( button )
+{
+	WaitEndFrame()	// after the game's own handler, whichever runs first
+	if ( TitanPaintUI.listButton == button )
+		TitanPaintUI_PaintLoadout( button.GetParentMenu(), TitanPaintUI_ListLoadout( button ) )
+}
+
+::TitanPaintUI_MenuChanged <- function()
+{
+	local menu = uiGlobal.activeMenu
+	local edit = GetMenu( "EditTitanLoadoutMenu" )
+	if ( menu == GetMenu( "EditTitanLoadoutsMenu" ) )
+	{
+		// back from editing, the list shows that loadout until a button gets the focus
+		if ( TitanPaintUI.listButton == null && uiGlobal.loadoutBeingEdited != null )
+			TitanPaintUI_PaintLoadout( menu, TitanPaintUI_Loadout() )
+		return
+	}
+	if ( menu == GetMenu( "TitanLoadoutsMenu" ) )
+		return
+	TitanPaintUI.listButton = null
+	if ( menu == edit )
+		TitanPaintUI_PaintLoadout( menu, TitanPaintUI_Loadout() )
+}
+
+::TitanPaintUI_ButtonThink <- function()
+{
+	while ( true )
+	{
+		WaitSignal( uiGlobal.signalDummy, "ActiveMenuChanged" )
+		TitanPaintUI_MenuChanged()
+		if ( uiGlobal.activeMenu != GetMenu( "EditTitanLoadoutMenu" ) )
+			continue
+		local blocked = TitanPaintUI_Blocked()
+		foreach ( button in GetElementsByClassname( uiGlobal.activeMenu, "TitanPaintClass" ) )
+		{
+			button.SetText( blocked == null ? "Titan paint" : blocked )
+			button.SetEnabled( blocked == null )
+		}
+	}
+}
+
+// While the picker is open: the wheel and the slider move the paints, and the footer is ours (the game clears the
+// footer of menus it doesn't know, each time it updates it).
+::TitanPaintUI_OpenThink <- function( settingBefore )
+{
+	RegisterButtonPressedCallback( MOUSE_WHEEL_UP, TitanPaintUI_WheelUp )
+	RegisterButtonPressedCallback( MOUSE_WHEEL_DOWN, TitanPaintUI_WheelDown )
+	local slider = null	// not ours until it says the row we asked for
+	while ( uiGlobal.activeMenu == TitanPaintUI.menu )
+	{
+		local at = floor( GetConVarFloat( TITANPAINT_SLIDER ) + 0.5 ).tointeger()
+		if ( slider == null ? at == TitanPaintUI.row : at != slider )
+		{
+			slider = at
+			TitanPaintUI_ScrollTo( at )
+		}
+		if ( uiGlobal.footerData != TitanPaintUI.footer )
+			UpdateFooters( TitanPaintUI.footer )
+		wait 0
+	}
+	DeregisterButtonPressedCallback( MOUSE_WHEEL_UP, TitanPaintUI_WheelUp )
+	DeregisterButtonPressedCallback( MOUSE_WHEEL_DOWN, TitanPaintUI_WheelDown )
+	ClientCommand( TITANPAINT_SLIDER + " " + settingBefore )
+}
+
+::TitanPaintUI_Open <- function( button )
+{
+	if ( uiGlobal.activeMenu == TitanPaintUI.menu || TitanPaintUI_Blocked() != null )
+		return
+	local loadout = TitanPaintUI_Loadout()
+	TitanPaintUI.current = loadout in TitanPaintUI.colors ? TitanPaintUI.colors[ loadout ] : -1
+	TitanPaintUI.titan = TitanPaintUI.titans[ UI_GetCustomTitanLoadout( loadout ).setFile ]
+	// the paint in use on the second row, where there is one above and two below
+	local row = TitanPaintUI_ColorChoice( TitanPaintUI.current ) / TITANPAINT_COLUMNS - 1
+	TitanPaintUI.row = row < 0 ? 0 : row > TitanPaintUI.rows ? TitanPaintUI.rows : row
+	local settingBefore = GetConVarString( TITANPAINT_SLIDER )
+	ClientCommand( TITANPAINT_SLIDER + " " + TitanPaintUI.row )
+	OpenSubmenu( TitanPaintUI.menu, false )
+	TitanPaintUI_Update( true )
+	thread TitanPaintUI_OpenThink( settingBefore )
+}
+
+::TitanPaintUI_Focused <- function( button )
+{
+	TitanPaintUI.slot = button.GetScriptID().tointeger()
+	TitanPaintUI_Show( TitanPaintUI_ButtonColor( button ) )
+}
+
+::TitanPaintUI_Picked <- function( button )
+{
+	TitanPaintUI.current = TitanPaintUI_ButtonColor( button )
+	TitanPaintUI.colors[ TitanPaintUI_Loadout() ] <- TitanPaintUI.current
+	ClientCommand( "TitanPaintSet " + TitanPaintUI_Loadout() + " " + TitanPaintUI.current )
+	CloseSubmenu()
+}
+
+::TitanPaintUI_FooterButton <- function( button )
+{
+	if ( button.GetScriptID().tointeger() == 0 )
+		PCBackButton_Activate( button )
+}
+
+::TitanPaintUI_Init <- function()
+{
+	local loadoutMenu = GetMenu( "EditTitanLoadoutMenu" )
+	if ( GetElementsByClassname( loadoutMenu, "TitanPaintClass" ).len() == 0 )
+	{
+		printt( "Titan paint: another mod replaces edittitanloadout.menu, no paint button." )
+		return
+	}
+
+	AddSubmenu( "TitanPaintSelectMenu", "resource/ui/menus/titanpaintselect.menu" )
+	local menu = GetMenu( "TitanPaintSelectMenu" )
+	TitanPaintUI.menu = menu
+	TitanPaintUI.footer = {
+		gamepad = [ { label = "#A_BUTTON_SELECT" }, { label = "#B_BUTTON_BACK" } ],
+		pc = [ { label = "#BACK", func = PCBackButton_Activate } ],
+	}
+
+	AddEventHandlerToButtonClass( loadoutMenu, "TitanPaintClass", UIE_CLICK, TitanPaintUI_Open )
+	foreach ( name in [ "EditTitanLoadoutsMenu", "TitanLoadoutsMenu" ] )
+		AddEventHandlerToButtonClass( GetMenu( name ), "SelectLoadoutButtonClass", UIE_GET_FOCUS, TitanPaintUI_ListFocused )
+	AddEventHandlerToButtonClass( menu, "TitanPaintSelectClass", UIE_GET_FOCUS, TitanPaintUI_Focused )
+	AddEventHandlerToButtonClass( menu, "TitanPaintSelectClass", UIE_CLICK, TitanPaintUI_Picked )
+	foreach ( button in GetElementsByClassname( menu, "PCFooterButtonClass" ) )
+		button.AddEventHandler( UIE_CLICK, TitanPaintUI_FooterButton )
+	foreach ( button in GetElementsByClassname( menu, "GamepadFooterButtonClass" ) )
+		button.EnableKeyBindingIcons()
+	thread TitanPaintUI_ButtonThink()
+	printt( "Titan paint: menu ready" )
+}
+
+try { TitanPaintUI_Init() }
+catch ( e ) { printt( "Titan paint menu failed: " + e ) }

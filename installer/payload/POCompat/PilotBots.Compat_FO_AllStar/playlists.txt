@@ -1,7 +1,7 @@
 "playlists" // FO
 {
 	"version"	"stable"
-	"versionNum"	"1965" // Never forget to bump this for every playlist update.
+	"versionNum"	"1966" // Never forget to bump this for every playlist update.
 	"at"
 	{
 		"vars"

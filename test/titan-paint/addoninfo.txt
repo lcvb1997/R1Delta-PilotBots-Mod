@@ -1,0 +1,8 @@
+"AddonInfo"
+{
+	"addontitle"			"Pilot Bots - Titan paint"
+	"addonDescription"	"Paint for your Titans: 71 colors, stripes and camos. Each custom Titan loadout has its own, picked in the lobby."
+	"addonversion"		"0.10.0"
+	"addonauthor"		"Pilot Bots"
+	"addonContent_Script"	"1"
+}

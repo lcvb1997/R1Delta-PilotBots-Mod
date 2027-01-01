@@ -293,6 +293,74 @@ catch ( e )
 }
 
 //---------------------------------------------------------
+// Leaving the map
+//---------------------------------------------------------
+// The engine sizes the server from the next map's playlist before it loads that map. When the server shrinks (Free For
+// All 18 players, Pilot Skirmish 16, the private match lobby 12), CGameServer::SetMaxClients calls Host_Disconnect once
+// for every client still connected in a slot that goes away. Only bots ever sit up there, but it is the host that gets
+// disconnected: the lobby loads without a player and the screen stays on "Initializing world" forever.
+// So every bot leaves before the level changes. All of them, whatever their slot: the next map can be smaller than 12.
+// (The kicks and the changelevel go through the same command buffer, in this order.)
+const PILOTBOTS_LEAVING_TIME = 5.0	// no new bots this long after that (the level normally changes at once)
+
+::PilotBots_LeavingMapUntil <- 0.0
+
+::PilotBots_KickBotsBeforeMapChange <- function( why )
+{
+	if ( Time() < PilotBots_LeavingMapUntil )
+		return
+	::PilotBots_LeavingMapUntil = Time() + PILOTBOTS_LEAVING_TIME
+
+	local count = 0
+	foreach ( player in GetConnectingAndConnectedPlayerArray() )
+	{
+		if ( !IsValid( player ) || !player.IsBot() )
+			continue
+		ServerCommand( "kickid " + player.GetUserId() )
+		count++
+	}
+	PilotBots_Log( "leaving the map (" + why + "): " + count + " bots kicked first" )
+}
+
+if ( "GameRules_EndMatch" in getroottable() )
+{
+	::PilotBots_Orig_GameRules_EndMatch <- GameRules_EndMatch
+	::GameRules_EndMatch <- function()
+	{
+		try { PilotBots_KickBotsBeforeMapChange( "match end" ) }
+		catch ( e ) { PilotBots_Log( "ERROR kicking the bots before the map change: " + e ) }
+		return PilotBots_Orig_GameRules_EndMatch()
+	}
+}
+else
+{
+	PilotBots_Log( "GameRules_EndMatch not found: bots stay in through the map change" )
+}
+
+if ( "GameRules_ChangeMap" in getroottable() )
+{
+	::PilotBots_Orig_GameRules_ChangeMap <- GameRules_ChangeMap
+	::GameRules_ChangeMap <- function( mapName, mode )
+	{
+		try { PilotBots_KickBotsBeforeMapChange( "map change" ) }
+		catch ( e ) { PilotBots_Log( "ERROR kicking the bots before the map change: " + e ) }
+		return PilotBots_Orig_GameRules_ChangeMap( mapName, mode )
+	}
+}
+
+if ( "GameRules_ChangeCampaignMap" in getroottable() )
+{
+	::PilotBots_Orig_GameRules_ChangeCampaignMap <- GameRules_ChangeCampaignMap
+	::GameRules_ChangeCampaignMap <- function( mapName, playlistName )
+	{
+		try { PilotBots_KickBotsBeforeMapChange( "campaign map change" ) }
+		catch ( e ) { PilotBots_Log( "ERROR kicking the bots before the map change: " + e ) }
+		return PilotBots_Orig_GameRules_ChangeCampaignMap( mapName, playlistName )
+	}
+}
+PilotBots_Log( "map change wrappers installed" )
+
+//---------------------------------------------------------
 // Spawning
 //---------------------------------------------------------
 // Bots skip the spawn point search in RespawnTitanPilot, and without a spawn point RespawnPlayer uses
@@ -408,7 +476,26 @@ const PILOTBOTS_SPAWN_RETRY_GAP = 1.0		// a search this long after the last fail
 		delete player.s.pilotBotsSpawnFailSince
 	best.s.lastUsedTime = now
 	player.SetLastSpawnPoint( best )
+	player.s.pilotBotsRelaxedSpawn <- { point = best, time = now }	// (see IsReservedSpawnpointValid)
 	return best
+}
+
+// A titan drop checks its spawn point again 0.1 s after opening the drop camera, by the strict rules: a point the
+// relaxed ones had just picked was turned down for being in sight of enemies, the camera closed, and the search began
+// again, a flash of the screen every 2 s (Titan Free For All with 18 players). Such a point only has to be still free.
+const PILOTBOTS_SPAWN_RELAX_KEEP = 1.0		// seconds the pick stands for that check
+
+if ( !( "PilotBots_Orig_IsReservedSpawnpointValid" in getroottable() ) )
+	::PilotBots_Orig_IsReservedSpawnpointValid <- IsReservedSpawnpointValid
+
+::IsReservedSpawnpointValid <- function( spawnpoint, team, player = null )
+{
+	if ( PilotBots_Orig_IsReservedSpawnpointValid( spawnpoint, team, player ) )
+		return true
+	if ( !IsValid( player ) || !IsValid( spawnpoint ) || !( "pilotBotsRelaxedSpawn" in player.s ) )
+		return false
+	local pick = player.s.pilotBotsRelaxedSpawn
+	return pick.point == spawnpoint && Time() - pick.time < PILOTBOTS_SPAWN_RELAX_KEEP && !spawnpoint.IsOccupied()
 }
 
 ::FindSpawnPoint <- function( player, isTitan = false, spawnDataIndex = null )
@@ -1094,6 +1181,94 @@ if ( GameRules.GetGameMode() == "ttdm_auto" )
 	PilotBots_Log( "Titan Brawl Auto: bots take the NPC titans' places: " + ( patched > 0 ? "installed" : "TitanBrawlAuto_RebalanceTeam not found, bots play next to them" ) )
 }
 
+// Free For All modes: the game tells every owned NPC (titans above all) who its enemies are with one ai_relationship entity
+// per target, and made all of them again each time a titan got an owner. With 18 players dropping in as titans at once
+// (Titan Free For All) that was thousands of entities, and the game closed with "ED_Alloc: no free edicts": the engine
+// has 4096 at most and only reuses the place of a removed one a second later. Same relationships here, but each is made once and
+// stays until its NPC or its target is gone or changes owner.
+::PilotBots_FFARelations <- {}		// npc -> { owner, targets = { target -> { ent, owner } } }
+
+::PilotBots_RemoveFFARelation <- function( relationship )
+{
+	if ( !IsValid_ThisFrame( relationship ) )
+		return
+	relationship.Fire( "RevertToDefaultRelationship" )
+	relationship.Kill()
+}
+
+::PilotBots_UpdateFFARelations <- function()
+{
+	if ( !IsFFABased() )
+		return
+
+	local targets = {}		// everyone an owned NPC can have as a target -> the player it belongs to
+	foreach ( player in GetPlayerArray() )
+	{
+		if ( IsValid( player ) && !player.IsDisconnected() )
+			targets[ player ] <- player
+	}
+	local owners = {}
+	foreach ( npc in GetNPCArray() )
+	{
+		if ( !IsAlive( npc ) )
+			continue
+		local owner = GetEntityOwningPlayer( npc )
+		if ( !IsValid( owner ) || !owner.IsPlayer() || owner.IsDisconnected() )
+			continue
+		owners[ npc ] <- owner
+		targets[ npc ] <- owner
+	}
+
+	// What no longer holds
+	local goneNpcs = []
+	foreach ( npc, rec in PilotBots_FFARelations )
+	{
+		local npcGone = !( npc in owners ) || owners[ npc ] != rec.owner
+		local goneTargets = []
+		foreach ( target, relation in rec.targets )
+		{
+			if ( npcGone || !( target in targets ) || targets[ target ] != relation.owner )
+				goneTargets.append( target )
+		}
+		foreach ( target in goneTargets )
+		{
+			PilotBots_RemoveFFARelation( rec.targets[ target ].ent )
+			delete rec.targets[ target ]
+		}
+		if ( npcGone )
+			goneNpcs.append( npc )
+	}
+	foreach ( npc in goneNpcs )
+		delete PilotBots_FFARelations[ npc ]
+
+	// What is missing
+	foreach ( npc, owner in owners )
+	{
+		if ( !( npc in PilotBots_FFARelations ) )
+			PilotBots_FFARelations[ npc ] <- { owner = owner, targets = {} }
+		local known = PilotBots_FFARelations[ npc ].targets
+		foreach ( target, targetOwner in targets )
+		{
+			if ( target == npc || ( target in known ) )
+				continue
+			local relationship = createAiRelationship( npc, target, targetOwner == owner ? "D_LI" : "D_HT", 0, 0 )
+			known[ target ] <- { ent = relationship, owner = targetOwner }
+		}
+	}
+}
+
+::PilotBots_MakeFFARelationsWrapper <- function( orig, scope )
+{
+	return PilotBots_UpdateFFARelations
+}
+
+{
+	local patched = PilotBots_PatchScopes( "UpdateFFAOwnedNPCRelationships", [ "UpdateFFAAutoTitanRelationships" ], PilotBots_MakeFFARelationsWrapper )
+	if ( patched > 0 && ( "UpdateFFAOwnedNPCRelationships" in getroottable() ) )
+		::UpdateFFAOwnedNPCRelationships <- PilotBots_UpdateFFARelations
+	PilotBots_Log( "FFA relationships made once: " + ( patched > 0 ? "installed" : "UpdateFFAOwnedNPCRelationships not found" ) )
+}
+
 ::PilotBots_MakeMeleePushWrapper <- function( orig, scope )
 {
 	return function( titan, traceResult ) : ( orig, scope )
@@ -1571,6 +1746,349 @@ if ( !( "Attrition_AwardPilotTermination" in getroottable() ) )
 {
 	::Attrition_AwardPilotTermination <- function( attacker, titan, isCaptain = false ) {}
 	PilotBots_Log( "attrition award stand-in installed" )
+}
+
+//---------------------------------------------------------
+// Free For All: holograms and blocked damage
+//---------------------------------------------------------
+// Frontier Overhaul's Hologram is an invulnerable npc_soldier with its pilot's name and team, but no owner. In
+// Free For All the players are still on the IMC or the Militia, and something without an owner goes by its
+// team: the hologram of an enemy who happened to be on the human's team showed up as a friendly pilot (blue name)
+// that couldn't be hurt. It now belongs to its pilot, and is on the team the humans aren't on when there is one.
+::PilotBots_OnHologramSpawned <- function( npc )
+{
+	if ( !IsValid( npc ) || !( "isHologram" in npc.s ) )
+		return
+	// (Its squad is "hologram_<entity index of the pilot>"; an NPC pilot's has no player to find.)
+	local squad = npc.kv.squadname
+	local owner = null
+	foreach ( player in GetPlayerArray() )
+	{
+		if ( squad == "hologram_" + player.GetEntIndex() )
+			owner = player
+	}
+	if ( owner == null )
+		return
+	npc.SetBossPlayer( owner )
+
+	if ( !owner.IsBot() )
+		return
+	local team = npc.GetTeam()
+	local other = GetOtherTeam( team )
+	local humansHere = 0
+	local humansThere = 0
+	foreach ( player in GetPlayerArray() )
+	{
+		if ( player.IsBot() )
+			continue
+		if ( player.GetTeam() == team )
+			humansHere++
+		else if ( player.GetTeam() == other )
+			humansThere++
+	}
+	if ( humansHere > 0 && humansThere == 0 )
+		npc.SetTeam( other )
+	if ( !( "pilotBotsHologramLogged" in level ) )
+	{
+		level.pilotBotsHologramLogged <- true
+		PilotBots_Log( "FFA hologram: first one, " + owner.GetPlayerName() + "'s, team " + team + " -> " + npc.GetTeam()
+			+ ", owner found " + ( GetEntityOwningPlayer( npc ) == owner ) )
+	}
+}
+
+function PilotBots_HologramSpawnCallback( npc )
+{
+	try { PilotBots_OnHologramSpawned( npc ) }
+	catch ( e ) { PilotBots_Log( "FFA hologram failed: " + e ) }
+}
+
+// A human's shots at a bot doing nothing: why, at most once every few seconds.
+::PilotBots_LogBlockedDamage <- function( ent, damageInfo )
+{
+	local attacker = damageInfo.GetAttacker()
+	if ( !IsValid( attacker ) || !attacker.IsPlayer() || attacker.IsBot() || !IsValid( ent ) || !ent.IsPlayer() || !ent.IsBot() || !IsAlive( ent ) )
+		return
+	if ( ( "pilotBotsBlockedLog" in ent.s ) && Time() - ent.s.pilotBotsBlockedLog < 3.0 )
+		return
+	ent.s.pilotBotsBlockedLog <- Time()
+	local parentEnt = ent.GetParent()
+	PilotBots_Log( "blocked damage: " + attacker.GetPlayerName() + " -> " + ent.GetPlayerName() + ( ent.IsTitan() ? " (titan)" : " (pilot)" )
+		+ ", invulnerable " + ent.IsInvulnerable() + ", friendly " + ShouldPreventFriendlyFire( ent, attacker )
+		+ ", ffa " + IsFFABased() + ", teams " + attacker.GetTeam() + "/" + ent.GetTeam()
+		+ ", busy " + ent.ContextAction_IsActive() + ", parent " + ( IsValid( parentEnt ) ? parentEnt.GetClassname() : "none" )
+		+ ", state " + GetGameState() )
+}
+
+// The game hides names and the friend / foe crosshair color of the players in Free For All (mp/_free_for_all.nut),
+// but not of what they own. A titan its bot got out of (after a rodeo, say) is an NPC titan: with the bot on the
+// human's team it turned blue. Same treatment for the bots' titans and holograms. (A human's own stay as they are.)
+::PilotBots_HideFFATeamColors <- function()
+{
+	local npcs = GetNPCArrayEx( "npc_titan", -1, Vector( 0, 0, 0 ), -1 )
+	foreach ( player in GetPlayerArray() )
+	{
+		if ( player.IsBot() && ( "hologram" in player.s ) && IsValid( player.s.hologram ) )
+			npcs.append( player.s.hologram )
+	}
+	foreach ( npc in npcs )
+	{
+		if ( !IsValid( npc ) || ( "pilotBotsColorsHidden" in npc.s ) )
+			continue
+		local owner = GetEntityOwningPlayer( npc )
+		if ( !IsValid( owner ) || !owner.IsBot() )
+			continue
+		npc.s.pilotBotsColorsHidden <- true
+		npc.SetNameVisibleToFriendly( false )
+		npc.SetNameVisibleToEnemy( false )
+		SetCrosshairTeamColoringDisabled( npc, true )
+	}
+}
+
+::PilotBots_FFAColorsThink <- function()
+{
+	local failed = false
+	while ( !failed )
+	{
+		wait 0.25
+		try { PilotBots_HideFFATeamColors() }
+		catch ( e )
+		{
+			failed = true
+			PilotBots_Log( "FFA team colors failed: " + e )
+		}
+	}
+}
+
+// A human getting off a titan: whose it is and on which team, then and a few seconds later.
+::PilotBots_DescribeRiddenTitan <- function( player, soul, bot, when )
+{
+	local titan = IsValid( soul ) ? soul.GetTitan() : null
+	local text = "FFA rodeo by " + player.GetPlayerName() + " (team " + player.GetTeam() + "), " + when + ": titan "
+	if ( IsValid( titan ) )
+		text += ( titan.IsPlayer() ? titan.GetPlayerName() : titan.GetClassname() ) + " team " + titan.GetTeam()
+			+ ", friendly " + ShouldPreventFriendlyFire( titan, player )
+	else
+		text += "gone"
+	if ( IsValid( bot ) )
+		text += "; its pilot " + bot.GetPlayerName() + " team " + bot.GetTeam() + ", on foot " + ( !bot.IsTitan() )
+			+ ", friendly " + ShouldPreventFriendlyFire( bot, player ) + ", invulnerable " + bot.IsInvulnerable()
+			+ ", hologram " + ( ( "hologram" in bot.s ) && IsValid( bot.s.hologram ) )
+	PilotBots_Log( text )
+}
+
+::PilotBots_LogRodeoEnd <- function( player, soul, bot )
+{
+	player.EndSignal( "OnDestroy" )
+	try { PilotBots_DescribeRiddenTitan( player, soul, bot, "getting off" ) }
+	catch ( e ) { PilotBots_Log( "FFA rodeo log failed: " + e ) }
+	wait 4.0
+	try { PilotBots_DescribeRiddenTitan( player, soul, bot, "4 s later" ) }
+	catch ( e2 ) {}
+}
+
+function PilotBots_RodeoEndedCallback( player )
+{
+	if ( !IsValid( player ) || player.IsBot() )
+		return
+	local soul = player.GetTitanSoulBeingRodeoed()
+	if ( !IsValid( soul ) )
+		return
+	local titan = soul.GetTitan()
+	thread PilotBots_LogRodeoEnd( player, soul, IsValid( titan ) ? GetEntityOwningPlayer( titan ) : null )
+}
+
+if ( PilotBots_IsFFA() )
+{
+	AddSpawnCallback( "npc_soldier", PilotBots_HologramSpawnCallback )
+	thread PilotBots_FFAColorsThink()
+	if ( "AddCallback_OnRodeoEnded" in getroottable() )
+		AddCallback_OnRodeoEnded( PilotBots_RodeoEndedCallback )
+
+	if ( "ScriptCallback_ShouldEntTakeDamage" in getroottable() )
+	{
+		::PilotBots_Orig_ShouldEntTakeDamage <- ScriptCallback_ShouldEntTakeDamage
+		::ScriptCallback_ShouldEntTakeDamage <- function( ent, damageInfo )
+		{
+			local result = PilotBots_Orig_ShouldEntTakeDamage( ent, damageInfo )
+			if ( !result )
+			{
+				try { PilotBots_LogBlockedDamage( ent, damageInfo ) }
+				catch ( e ) {}
+			}
+			return result
+		}
+	}
+	PilotBots_Log( "FFA holograms, team colors and blocked damage log installed" )
+}
+
+//---------------------------------------------------------
+// Gun Game next to Frontier Overhaul
+//---------------------------------------------------------
+// R1Delta's Gun Game (mp/_gamemode_gun_game.nut) hands out two weapons that FO changed:
+//   Throwing Knife (always the last level): an offhand weapon in FO. GiveWeapon refuses it after everything was
+//     taken away, so the player was left with empty hands (no melee either) on every spawn from then on. It goes
+//     in the ordnance slot instead, with an unloaded pistol in hand: the melee needs a weapon out. The mode only
+//     scores kills made with the level's weapon in hand, so the winning kill is counted here.
+//   Archer: given with the mod "guided_missile", which FO's script no longer knows (its own is
+//     "guided_missile_0"): the launcher went back to needing a lock and didn't fire at pilots.
+// Nothing changes without FO.
+const PILOTBOTS_GG_KNIFE = "mp_weapon_throwing_knife"
+const PILOTBOTS_GG_HAND_WEAPON = "mp_weapon_semipistol"
+
+::PilotBots_GuidedMod <- null
+
+// The name of the Archer's guided missile mod in the weapon files being used.
+::PilotBots_GuidedMissileMod <- function()
+{
+	if ( PilotBots_GuidedMod == null )
+	{
+		::PilotBots_GuidedMod = "guided_missile"
+		try
+		{
+			if ( SubitemDefined( "mp_weapon_rocket_launcher", "guided_missile_0" ) )
+				::PilotBots_GuidedMod = "guided_missile_0"
+		}
+		catch ( e ) {}
+	}
+	return PilotBots_GuidedMod
+}
+
+::PilotBots_GunGameKnifeIsOffhand <- false
+
+// At the knife level, with a knife that can't be held?
+::PilotBots_GunGameAtOffhandKnife <- function( player )
+{
+	if ( !PilotBots_GunGameKnifeIsOffhand || !( "gunGameWeapons" in level ) )
+		return false
+	local score = player.GetAssaultScore()
+	return score >= 0 && score < level.gunGameWeapons.len() && level.gunGameWeapons[ score ] == PILOTBOTS_GG_KNIFE
+}
+
+::PilotBots_GunGameGiveKnife <- function( player )
+{
+	local amped = "ampedGunGame" in level && level.ampedGunGame
+	TakeAllWeapons( player )
+	// The hand weapon first: whatever fails after it, the hands aren't empty.
+	player.GiveWeapon( PILOTBOTS_GG_HAND_WEAPON )
+	foreach ( weapon in player.GetMainWeapons() )
+	{
+		weapon.SetWeaponPrimaryClipCount( 0 )
+		weapon.SetWeaponPrimaryAmmoCount( 0 )
+	}
+	if ( amped )
+	{
+		player.Signal( "SonarDeactivate" )
+		player.GiveOffhandWeapon( "mp_ability_heal", 1, [ "bc_super_stim" ] )
+		player.GiveOffhandWeapon( PILOTBOTS_GG_KNIFE, 0, [ "burn_mod_throwing_knife" ] )
+	}
+	else
+	{
+		player.GiveOffhandWeapon( "mp_ability_heal", 1 )
+		player.GiveOffhandWeapon( PILOTBOTS_GG_KNIFE, 0 )
+	}
+}
+
+// (orig waits, so it is called directly: a wait can't go through .call.)
+::PilotBots_MakeGunGameGiveWrapper <- function( orig, scope )
+{
+	return function( player ) : ( orig )
+	{
+		if ( !PilotBots_GunGameAtOffhandKnife( player ) )
+			return orig( player )
+		wait 0.1
+		if ( !IsValid( player ) || !IsAlive( player ) )
+			return
+		if ( !PilotBots_GunGameAtOffhandKnife( player ) )
+			return orig( player )
+		try
+		{
+			PilotBots_GunGameGiveKnife( player )
+			PilotBots_Log( "Gun Game: knife level, " + player.GetPlayerName() + " has the knife in the ordnance slot" )
+		}
+		catch ( e )
+		{
+			PilotBots_Log( "Gun Game: giving " + player.GetPlayerName() + " the knife failed: " + e )
+		}
+	}
+}
+
+::PilotBots_MakeGunGameAttachmentWrapper <- function( orig, scope )
+{
+	return function( weapon ) : ( orig )
+	{
+		local attachment = orig( weapon )
+		if ( weapon != "mp_weapon_rocket_launcher" )
+			return attachment
+		if ( type( attachment ) != "array" )
+			return attachment == "guided_missile" ? PilotBots_GuidedMissileMod() : attachment
+		local mods = []
+		foreach ( mod in attachment )
+			mods.append( mod == "guided_missile" ? PilotBots_GuidedMissileMod() : mod )
+		return mods
+	}
+}
+
+// A kill with the knife (or by melee, as with any level's weapon in hand) at the knife level wins the match.
+function PilotBots_GunGameKnifeKill( victim, attacker, damageInfo )
+{
+	if ( GetGameState() >= eGameState.WinnerDetermined )
+		return
+	if ( !IsValid( victim ) || !victim.IsPlayer() || !IsValid( attacker ) || !attacker.IsPlayer() || victim == attacker )
+		return
+	if ( !PilotBots_GunGameAtOffhandKnife( attacker ) )
+		return
+	local source = damageInfo.GetDamageSourceIdentifier()
+	if ( source != eDamageSourceId.mp_weapon_throwing_knife && source != eDamageSourceId.human_melee && source != eDamageSourceId.human_execution )
+		return
+	PilotBots_Log( "Gun Game: " + attacker.GetPlayerName() + " wins with the knife level's kill (source " + source + ")" )
+	attacker.SetAssaultScore( GetScoreLimit_FromPlaylist() )
+}
+
+// Where the mode's functions live: the scope it registered its callback from, the root table or a file scope.
+::PilotBots_FindGunGameScope <- function()
+{
+	local scopes = []
+	if ( "onPlayerOrNPCKilledCallbacks" in level )
+	{
+		foreach ( info in level.onPlayerOrNPCKilledCallbacks )
+			scopes.append( info.scope )
+	}
+	scopes.append( getroottable() )
+	if ( "__fileScopes" in getroottable() )
+	{
+		foreach ( name, scope in __fileScopes )
+			scopes.append( scope )
+	}
+	foreach ( scope in scopes )
+	{
+		if ( type( scope ) == "table" && scope.rawin( "GiveNextGunGameWeapon" ) && scope.rawin( "GetGunGameAttachment" ) )
+			return scope
+	}
+	return null
+}
+
+if ( GameRules.GetGameMode() == "gg" && !( "PilotBots_GunGamePatched" in getroottable() ) )
+{
+	::PilotBots_GunGamePatched <- true
+	local scope = PilotBots_FindGunGameScope()
+	if ( scope == null )
+	{
+		PilotBots_Log( "Gun Game: its weapon functions were not found, knife and Archer left as they are" )
+	}
+	else
+	{
+		try { ::PilotBots_GunGameKnifeIsOffhand = GetWeaponInfoFileKeyField_Global( PILOTBOTS_GG_KNIFE, "fire_mode" ) == "offhand" }
+		catch ( e ) { PilotBots_Log( "Gun Game: couldn't read the knife's fire mode: " + e ) }
+
+		scope.GiveNextGunGameWeapon = PilotBots_MakeGunGameGiveWrapper( scope.GiveNextGunGameWeapon, scope )
+		foreach ( name in [ "GetGunGameAttachment", "GetAmpedGunGameAttachment" ] )
+		{
+			if ( scope.rawin( name ) )
+				scope[ name ] = PilotBots_MakeGunGameAttachmentWrapper( scope[ name ], scope )
+		}
+		AddCallback_PlayerOrNPCKilled( PilotBots_GunGameKnifeKill )
+		PilotBots_Log( "Gun Game: installed, knife " + ( PilotBots_GunGameKnifeIsOffhand ? "offhand" : "held" ) + ", Archer mod " + PilotBots_GuidedMissileMod() )
+	}
 }
 
 PilotBots_Log( "all done" )

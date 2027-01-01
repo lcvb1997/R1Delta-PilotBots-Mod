@@ -1,4 +1,4 @@
-function main()
+function main() // FO
 {
 	Globalize( CodeCallback_OnRodeoAttach )
 	Globalize( CodeCallback_IsValidRodeoTarget )

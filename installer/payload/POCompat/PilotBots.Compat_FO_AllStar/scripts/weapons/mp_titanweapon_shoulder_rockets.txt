@@ -27,14 +27,12 @@ WeaponData
 	"stat_rof"										"20"
 
 	// Models
-	"viewmodel"   									"models/weapons/empty_handed/atpov_emptyhand.mdl"
-	"playermodel" 									"models/weapons/empty_handed/atpov_emptyhand.mdl"
 	"projectilemodel" 								"models/weapons/bullets/projectile_rocket_large.mdl"
 	"anim_prefix" 									"python"
 
 	// Effects
 	"impact_effect_table" 							"exp_rocket_shoulder"
-	"projectile_trail_effect_0" 						"Rocket_Smoke_SMALL_Titan_2"
+	"projectile_trail_effect_0" 					"Rocket_Smoke_SMALL_Titan_2"
 	"projectile_trail_attachment" 					"exhaust"
 	"vortex_absorb_effect"							"wpn_vortex_projectile_rocket_FP"
 	"vortex_absorb_effect_third_person"				"wpn_vortex_projectile_rocket"
@@ -65,7 +63,7 @@ WeaponData
 
 	// Charge settings
 	"charge_time" 									"-1"
-	"charge_cooldown_time"							"20.0"
+	"charge_cooldown_time"							"20.0" // 충전 시간
 	"charge_cooldown_delay"   						"1.0"
 	"charge_end_forces_fire"  						"1"
 
@@ -75,7 +73,7 @@ WeaponData
 	"ammo_default_total"							"400"
 
 	// Behavior
-	"fire_rate"   									"70"
+	"fire_rate"   									"70" // 발사 주기
 	"burst_fire_delay"								"0.0"
 	"zoom_time_in"									"0.01"
 	"zoom_time_out"   								"0.01"
@@ -94,7 +92,7 @@ WeaponData
 	"allow_headshots" 								"0"
 
 	// Spread
-	"spread_stand_hip"  								"0"
+	"spread_stand_hip"  							"0"
 	"spread_stand_ads"   							"0"
 	"spread_npc"  									"0"
 
@@ -193,8 +191,23 @@ WeaponData
 	// Crosshair
 	"red_crosshair_range" 							"4000"
 
+    "use_mod_table"     					"0"
+
 	Mods
 	{
+		// "ordnance_extended_ammo"						"55037" 2++
+		// "ordnance_higher_damage"						"55001" *1.15
+		// "ordnance_high_explosive"					"55011" *1.1
+		// "ordnance_fast_reload"						"55051" *0.8
+		// "ordnance_faster_lock_on"					"55071" *0.6
+
+		// "ordnance_fast_loader"						"55041"
+		// "ordnance_longer_lock_on"					"55081"
+
+		// "mod_ordnance_core"							"59151"
+		// "dev_mod_low_recharge"						"59161"
+		// "burn_mod_titan_shoulder_rockets"			"59201"
+
 		mod_ordnance_core
 		{
 			"charge_cooldown_time"							"/1.25"
@@ -202,7 +215,7 @@ WeaponData
 
 		dev_mod_low_recharge
 		{
-			"charge_cooldown_time"   									"/20"
+			"charge_cooldown_time"   						"/20"
 		}
 
 		burn_mod_titan_shoulder_rockets

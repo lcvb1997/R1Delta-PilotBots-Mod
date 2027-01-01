@@ -196,7 +196,7 @@ function Wallrun_GiveLoadout( player, loadoutTable )
 	if ( activeWeapon )
 		player.SetActiveWeapon( activeWeapon )
 	
-	local as_pilot_skin = player.GetPersistentVar( "AS_PilotSkin" )
+	local as_pilot_skin = AS_PilotSkinArray[ player.GetPersistentVar( "AS_PilotSkin" ) ]
 
 	if ( table.playerSetFile )
 	{

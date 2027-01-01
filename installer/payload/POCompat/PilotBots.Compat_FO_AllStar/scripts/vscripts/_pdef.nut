@@ -367,6 +367,9 @@ function InitPersistence()
 		plasma_rifle = 32
 		full_burst = 33
 		auto_rifle = 34
+		lighter_alloys = 35
+		improved_venting = 36
+		ammo_belt = 37
     }
 
     AddPersistenceEnum("titanMod", titanMod)
@@ -725,8 +728,9 @@ function InitPersistence()
 		mp_weapon_dmr_scope_10x = 126,
 		mp_weapon_dmr_scope_12x = 127
 
+		// FRONTIER OVERHAUL MODS
 		mp_titanweapon_shotgun_shredder_rounds = 128,
-		mp_titanweapon_minigun_extended_ammo = 129,
+		mp_titanweapon_minigun_ammo_belt = 129,
 		
 		mp_weapon_shotgun_auto_converter = 130,
 		mp_weapon_mgl_extended_ammo = 131,
@@ -798,7 +802,9 @@ function InitPersistence()
 
 		mp_weapon_semipistol_slammer = 188, 
 		mp_titanweapon_sniper_auto_rifle = 189,
-
+		mp_weapon_throwing_knife_burn_mod_throwing_knife = 190,
+		mp_titanweapon_minigun_lighter_alloys = 191,
+		mp_titanweapon_minigun_improved_venting = 192,
     }
 
     AddPersistenceEnum("modsCombined", modsCombined)
@@ -995,6 +1001,9 @@ function InitPersistence()
 		bc_smoke_grenade_m2 = 84,
 		bc_pdw_m2 = 85,
 		bc_sm12_m2 = 86,
+		bc_throwing_knife_m2 = 87,
+		pas_super_deployable_cover = 88,
+		bc_hologram_m2 = 89,
     }
 	::struct_activeBurnCardData <- {
 		cardRef = null,
@@ -1696,8 +1705,8 @@ function InitPersistence()
 
 		ch_throwing_knife_throws = 233,
 	    ch_throwing_knife_kills = 234,
-	    ch_throwing_knife_kills = 235,
-	    ch_throwing_knife_kills = 236,
+	    ch_throwing_knife_pilot_kills = 235,
+	    ch_throwing_knife_grunt_kills = 236,
 
 		ch_volt_kills = 237,
 	    ch_volt_pilot_kills = 238,
@@ -1737,6 +1746,15 @@ function InitPersistence()
 	    ch_sm12_grunt_kills = 267,
 	    ch_sm12_hours_used = 268,
 	    ch_sm12_headshots = 269,
+
+	    ch_minigun_kills = 270,
+	    ch_minigun_pilot_kills = 271,
+	    ch_minigun_titan_kills = 272,
+	    ch_minigun_spectre_kills = 273,
+	    ch_minigun_grunt_kills = 274,
+	    ch_minigun_hours_used = 275,
+	    ch_minigun_headshots = 276,
+	    ch_minigun_crits = 277,
     }
 
     AddPersistenceEnum("challenge", challenge)
@@ -2030,6 +2048,16 @@ function InitPersistence()
 		ch_daily_sm12_spectre_kills = 228,
 		ch_daily_sm12_grunt_kills = 229,
 		ch_daily_sm12_headshots = 230,
+
+	    ch_daily_minigun_kills = 231,
+	    ch_daily_minigun_pilot_kills = 232,
+	    ch_daily_minigun_titan_kills = 233,
+	    ch_daily_minigun_grunt_kills = 234,
+	    ch_daily_minigun_crits = 235,
+
+	    ch_daily_throwing_knife_kills = 236,
+	    ch_daily_throwing_knife_pilot_kills = 237,
+	    ch_daily_throwing_knife_grunt_kills = 238,
     }
 
     AddPersistenceEnum("dailychallenge", dailychallenge)
@@ -2392,7 +2420,7 @@ function InitPersistence()
 	//R1.5 AllStars
 	AddPersistenceKey( "AS_Init_Version", "int" )
 	AddPersistenceKey( "AS_Relic_Start_Complete", "bool" )
-	AddPersistenceKey( "AS_PilotSkin", "string" )
+	AddPersistenceKey( "AS_PilotSkin", "int" )
 
 }
 function IsDelta() {

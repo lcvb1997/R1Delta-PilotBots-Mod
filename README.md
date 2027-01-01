@@ -47,11 +47,127 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
 
 - Works when hosting from the game client (listen server). It has no effect on the dedicated server (`R1Delta_DS.exe`).
 - A few official files are still replaced (`_death_package.nut`, `_simulation.nut`, `mp_switchback.nut`,
-  `mp_wargames.nut`, `menu_mode_select.nut`, `match_settings.menu`), based on R1Delta 5.1.3. If a new R1Delta
+  `mp_wargames.nut`, `menu_mode_select.nut`, `menu_loadout_titan.nut`, `match_settings.menu`), based on R1Delta 5.1.3. If a new R1Delta
   version changes those same files, its changes are overwritten until the mod is updated. The installer warns
   when installing into a version other than 5.1.3, and leaves the Frontier Overhaul / AllStar compatibility out.
 
 ## Changelog
+
+### 3.1.3
+
+Requires R1Delta 5.1.3. Run the new installer over the old version. What the bots have learned is kept.
+
+- **Fixed the `ED_Alloc: no free edicts` crash in Titan Free For All** (and Turbo): with a full match, the game closed a few
+  seconds after the map loaded. Every titan that dropped in made the game create all the "who is whose enemy" entities
+  again, thousands at once, over its limit. Now each one is created once.
+- **Fixed the screen flashing before a respawn as a titan** in crowded matches: with every drop point in sight of an enemy,
+  the drop started and was called off every 2 seconds. Now the titan drops at the first try.
+- **Executions look right in kill replays:** during the animation the bot's camera pointed the wrong way, often away
+  from the victim. Now it looks at its victim until the execution ends.
+- **Titan loadouts open normally in the lobby after a Titan only match** (Titan Free For All and others): clicking one closed every menu and left the Burn Card screen open.
+- **Titan paint (optional):** `PilotBots_R1Delta_Setup_3.1.3_TitanPaint.exe` also installs 35 paints for the three Titans, picked in the lobby for each custom Titan loadout. Bots use them too.
+- **The entity list in `pilotbots.log` works:** 3.1.2 announced it, but on R1Delta 5.1.3 it never turned on.
+
+### 3.1.2
+
+Requires R1Delta 5.1.3. Run the new installer over the old version. What the bots have learned is kept.
+
+- **Fixed the endless loading screen after a match** in Free For All, Burn Card Escalation, Titan Free For All (and Turbo),
+  Wingman FFA, Pilot Skirmish and any other mode with more than 12 players: the game now goes back to the lobby.
+- **Latest Frontier Overhaul and R1.5Delta AllStar:** the compatibility now targets Frontier Overhaul 1.0 and AllStar
+  1.2.13 (December 29), with FO's new minigun mods and AllStar's new titan executions working together. Older builds of
+  either are no longer covered: update both.
+- **Bots use the Kraber and the Valkyrie properly:** they took both for smart pistols and never aimed down their sights, so
+  they hardly ever fired the Kraber and shot the Valkyrie from the hip. Kraber shots are now led by the round's real speed
+  too (and Bocek arrows by theirs, with Frontier Overhaul).
+- **Bots keep their aim on moving targets:** on foot their aim trailed behind a pilot running across. It now moves along
+  with the target, more so for bots that lead well and at high lethality; a change of direction still throws it off.
+- **Bots board the evac ship:** they know where the ramp will be from the start of the evac, so they wait next to it, each
+  at their own spot, fighting whoever shows up, and only jump once they're fast enough to reach it. If the ship can't be
+  reached from the ground, they look for a ledge or a roof to jump from (see the known issues).
+- **No more bots standing still at the foot of a slope:** the check that keeps them from walking off the map took steep
+  slopes for a pit.
+- **Bots learn how far to lead, by distance:** every shot at a moving target, hit or miss, shows them how far ahead they
+  should have aimed. They keep it per weapon and distance, from match to match, and get better at long range with practice.
+- **Bots no longer lose their sights for a whole match:** on some maps they failed to find the aim button and fired
+  everything from the hip.
+- **Bots keep going instead of getting stuck on the way:** when roaming they often picked rooftops with no way up on foot,
+  and ran straight at them into a slope or a wall (seen at a Fracture spawn, but it affected most maps). They now pick
+  places they can walk to, go as near as they can when someone is on such a roof, no longer mistake high ground for a
+  rooftop, and give up on a blocked way sooner. They also keep their head steady while running.
+- **More in `pilotbots.log`:** when a match has far more entities than normal, it lists what they are, to track down the
+  crash in the known issues.
+
+#### Known issues
+
+- The game can crash with `ED_Alloc: no free edicts` in Titan Free For All. Fixed in 3.1.3.
+- Bots still miss the evac on some maps, mostly where the ship waits over a roof (seen on Airbase).
+
+### 3.1.1
+
+Requires R1Delta 5.1.3, like 3.1.0. Run the new installer over the old version. What the bots have learned is kept.
+
+#### New
+
+- **Bots in 11 more modes:** Pilot Skirmish, Live Fire, Titan Brawl Turbo, Titan Brawl Auto, Attrition Fireteam, Free For
+  All, Gun Game, Burn Card Escalation, Titan Free For All, Titan Free For All Turbo and Wingman FFA. In Free For All and
+  its variants every bot fights for itself. In Fireteam bots spread over the four teams, and in Wingman FFA a player
+  gets a bot as wingman. In Titan Brawl Auto bots take the places of the mode's NPC titans. In Live Fire a missing bot
+  comes in at the start of the next round.
+- **Bots learn when to attack and when to fall back:** hurt or outnumbered, a bot now decides whether to press on or back
+  off, and stays away until it has recovered (less often and for less time in team modes such as Attrition). Titans also pull out of a
+  duel they are losing to get their shield back. Each decision is followed for a few seconds and its outcome (a kill,
+  survival, death) is remembered, so the bots lean towards what has been working in that mode, and avoid retreating to
+  places where they keep dying. They keep trying every option, remember what works against
+  each player, and change their answer right after that player kills them with it or sees it several times in a row. Low lethality bots go by it much less.
+- **Bots respect dangerous NPCs:** a lone grunt is still an easy kill, but against a group of grunts or spectres, a grunt
+  captain with company, an NPC pilot, a combat drone or a gunship, bots on foot fight from weapon range and cover, throw
+  grenades at NPC pilots and back off when they are losing. The higher the AI lethality, the fewer NPCs it takes. They
+  still push in sometimes, and learn which works better. Shot by a drone or gunship, they now turn on it instead of on
+  its hidden gun.
+- **Better retreats:** a bot backing off on foot goes for the nearest spot the enemy can't see, instead of running far away
+  across the open, shoots back when that spot is a way off, and waits there reloading. It picks the
+  cover that can be reached mostly out of the enemy's sight, and avoids spots where bots keep dying. Cloak is kept for the retreat, and
+  the Hologram covers it more often; a bot that sends one in a fight keeps fighting.
+- **Bots finish the fights they can win:** a hurt bot no longer drops a duel just for being hurt. It weighs both healths,
+  who is aiming at whom, who is reloading and who else is there, and only backs off when it is losing and has cover close
+  by. If the fight turns while it backs off, it goes back in.
+- **Titans mind the pits:** bot titans (captains too) look along their dashes, under the sides of the hull and where they
+  are sliding, and go round a pit such as the one in the middle of War Games.
+- **Kill replays in first person:** when a bot kills you, the replay now shows it through the bot's eyes, following its aim,
+  with the cockpit when it is in a titan. Before, a first-person replay of a bot showed it live, after the kill. **F4**
+  changes the camera: first person, first person with the shots drawn by the mod (host only), or third person, now at the
+  right height for titans. The replays of human killers work as before.
+- **Smarter Cloak, Hologram and snipers:** bots can cloak to sneak up on a pilot who hasn't seen them, holding fire until
+  close, and send Frontier Overhaul's Hologram ahead or behind them while they take another way. With a Kraber or
+  Longbow they keep their distance, prefer high spots and can move after shooting. When to do each, and from how far to
+  snipe, is learned the same way.
+- **Bots know how to play Gun Game:** with nothing left to shoot (the knife level) a bot runs in for the kick and throws
+  its knife more often. With the Archer or the Grenade Launcher it kicks a pilot who is too close, instead of
+  firing at its own feet.
+- **More in `pilotbots.log`:** what killed the bots in each match (deaths with no killer get their cause), which tactics
+  have been working, blocked shots at bots in Free For All, and how the kicks go in Gun Game.
+
+#### Hotfixes
+
+- **Gun Game with Frontier Overhaul, knife level:** FO's Throwing Knife is thrown from the ordnance slot, so the mode
+  couldn't put it in the player's hands and left them empty on every spawn. The knife now goes in the ordnance slot, with
+  an unloaded pistol in hand to allow the melee. A kill with the knife, a kick or an execution wins the match.
+- **Gun Game with Frontier Overhaul, Archer:** the mode gave the launcher a guided missile mod that FO has renamed, so it
+  needed a lock and couldn't fire at pilots. It now gets FO's own mod.
+- **Bots' kicks connect:** most of a bot's kicks at a moving pilot hit nothing, because bots don't have the melee aim
+  assist that players get. A kick now lands on its target up to about 3 meters away, and only counts as a hit if
+  it kills.
+- **Fewer bots blown up by their own Grenade Launcher:** in every mode, a bot no longer fires it with a wall or the ground
+  within reach of the blast.
+- **Enemies that looked friendly in Free For All:** the Hologram of an enemy bot, or the titan it had got out of, could
+  show in the friendly blue, and the Hologram couldn't be hurt. Holograms now belong to their pilot, and the bots'
+  Holograms and empty titans hide their team colors, as the mode does for players.
+
+#### Known issues
+
+- Of the 11 new modes, Free For All and Gun Game are the most tested. If something goes wrong in another one, please
+  report it with `r1delta\bin_delta\pilotbots.log`.
 
 ### 3.1.0
 
@@ -70,38 +186,6 @@ and logs the reason to `r1delta\bin_delta\pilotbots.log`.
   to `%LOCALAPPDATA%\PilotBots\learning`, outside the game and install folders, so it is kept through Pilot Bots
   updates, reinstalls and R1Delta updates. Older matches count a little less after each new one. Delete that folder to
   start over.
-- **Bots in 11 more modes:** Pilot Skirmish, Live Fire, Titan Brawl Turbo, Titan Brawl Auto, Attrition Fireteam, Free For
-  All, Gun Game, Burn Card Escalation, Titan Free For All, Titan Free For All Turbo and Wingman FFA. In Free For All and
-  its variants every bot fights for itself. In Fireteam bots spread over the four teams, and in Wingman FFA a player
-  gets a bot as wingman. In Titan Brawl Auto bots take the places of the mode's NPC titans. In Live Fire a missing bot
-  comes in at the start of the next round.
-- **Bots learn when to attack and when to fall back:** hurt or outnumbered, a bot now decides whether to press on or back
-  off, and stays away until it has recovered (less often and for less time in team modes such as Attrition). Titans also pull out of a
-  duel they are losing to get their shield back. Each decision is followed for a few seconds and its outcome (a kill,
-  survival, death) is remembered, so the bots lean towards what has been working in that mode, and avoid retreating to
-  places where they keep dying. They keep trying every option, remember what works against
-  each player, and change their answer right after that player kills them with it or sees it several times in a row. Low lethality bots go by it much less.
-- **Bots respect dangerous NPCs:** a lone grunt is still an easy kill, but against a group of grunts or spectres, a grunt
-  captain with company, an NPC pilot, a combat drone or a gunship, bots on foot fight from weapon range and cover, throw
-  grenades at NPC pilots and back off when they are losing. The higher the AI lethality, the fewer NPCs it takes. They
-  still push in sometimes, and learn which works better. Shot by a drone or gunship, they now turn on it instead of on
-  its hidden gun.
-- **Better retreats:** a bot backing off on foot goes for the nearest spot the enemy can't see, instead of running far away
-  across the open, shoots back when that spot is a way off, and waits there reloading. Cloak is kept for the retreat, and
-  the Hologram covers it more often; a bot that sends one in a fight keeps fighting.
-- **Bots finish the fights they can win:** a hurt bot no longer drops a duel just for being hurt. It weighs both healths,
-  who is aiming at whom, who is reloading and who else is there, and only backs off when it is losing and has cover close
-  by. If the fight turns while it backs off, it goes back in.
-- **Titans mind the pits:** bot titans (captains too) look along their dashes, under the sides of the hull and where they
-  are sliding, and go round a pit such as the one in the middle of War Games.
-- **Kill replays in first person:** when a bot kills you, the replay now shows it through the bot's eyes, following its aim,
-  with the cockpit when it is in a titan. Before, a first-person replay of a bot showed it live, after the kill. **F4**
-  changes the camera: first person, first person with the shots drawn by the mod (host only), or third person, now at the
-  right height for titans. The replays of human killers work as before.
-- **Smarter Cloak, Hologram and snipers:** bots can cloak to sneak up on a pilot who hasn't seen them, holding fire until
-  close, and send Frontier Overhaul's Hologram ahead or behind them while they take another way. With a Kraber or
-  Longbow they keep their distance, prefer high spots and can move after shooting. When to do each, and from how far to
-  snipe, is learned the same way.
 - **Captains use what was learned:** a captain that comes in against a player it knows adapts to that player. A player
   who stays still gets flanked, a very mobile player faces a more careful captain, and anyone else gets pushed. The
   captain keeps to the range where that player wins the fewest fights, and hunts where that player was seen during this
@@ -433,7 +517,7 @@ Requirements: Visual Studio 2022 or newer (Desktop development with C++) and [In
 build.bat
 ```
 
-Produces `release\PilotBots_R1Delta_Setup_<version>.exe` and `release\pilotbots.dll`.
+Produces `release\PilotBots_R1Delta_Setup_<version>.exe`, the same with the Titan paint addon (`..._TitanPaint.exe`) and `release\pilotbots.dll`.
 The version lives in `installer/PilotBots.iss` (`AppVer`) and `native/src/version.h` (`PILOTBOTS_VERSION`, `PILOTBOTS_VERSION_NUM`).
 
 ---
@@ -471,22 +555,58 @@ ainda são substituídos (feitos sobre o R1Delta 5.1.3); o resto entra por scrip
 **Memória dos bots:** o que os bots aprendem sobre cada mapa, cada jogador e cada modo fica em `%LOCALAPPDATA%\PilotBots\learning`.
 A desinstalação não apaga essa pasta; apague-a para zerar a memória.
 
-**Novidades da 3.1.0:** requer o **R1Delta 5.1.3**. A atualização do R1Delta tira a mod (troca a pasta do cliente):
-rode o instalador de novo.
+**Novidades da 3.1.3:** requer o R1Delta 5.1.3. Rode o instalador novo por cima da versão antiga. O que os bots
+aprenderam continua lá.
+- **Corrigido o crash `ED_Alloc: no free edicts` no Titan Free For All** (e Turbo): com a partida cheia, o jogo fechava
+  poucos segundos depois de carregar o mapa. Cada Titã que caía fazia o jogo criar de novo todas as entidades de "quem é
+  inimigo de quem", milhares de uma vez, acima do limite. Agora cada uma é criada uma vez só.
+- **Corrigida a tela piscando antes de renascer de Titã** em partidas cheias: com todos os pontos de queda à vista de um
+  inimigo, a queda começava e era cancelada a cada 2 segundos. Agora o Titã cai na primeira tentativa.
+- **Finalizações certas no replay da morte:** durante a animação, a câmera do bot apontava para o lado errado, muitas vezes
+  de costas para a vítima. Agora ele olha para a vítima até a finalização acabar.
+- **Os loadouts de Titã abrem normalmente no lobby depois de uma partida só de Titãs** (Titan Free For All e outros): clicar em um fechava todos os menus e deixava a tela de Burn Cards aberta.
+- **Pintura de Titã (opcional):** o `PilotBots_R1Delta_Setup_3.1.3_TitanPaint.exe` também instala 35 pinturas para os três Titãs, escolhidas no lobby em cada loadout personalizado de Titã. Os bots também usam.
+- **A lista de entidades no `pilotbots.log` funciona:** a 3.1.2 anunciou, mas no R1Delta 5.1.3 ela nunca ligava.
+
+**Novidades da 3.1.2:** requer o R1Delta 5.1.3. Rode o instalador novo por cima da versão antiga. O que os bots
+aprenderam continua lá.
+- **Corrigido o carregamento infinito no fim da partida** em Free For All, Burn Card Escalation, Titan Free For All (e
+  Turbo), Wingman FFA, Pilot Skirmish e qualquer outro modo com mais de 12 jogadores: o jogo volta para o lobby.
+- **Frontier Overhaul e R1.5Delta AllStar mais recentes:** a compatibilidade agora é para o Frontier Overhaul 1.0 e o
+  AllStar 1.2.13 (29 de dezembro), com os mods novos da minigun do FO e as execuções novas de Titã do AllStar funcionando
+  juntos. Versões mais antigas dos dois não são mais cobertas: atualize os dois.
+- **Os bots usam a Kraber e a Valkyrie direito:** eles confundiam as duas com a Smart Pistol e nunca abriam a mira, então
+  quase não atiravam de Kraber e usavam a Valkyrie sem mirar. Os tiros de Kraber agora também compensam a velocidade real
+  da bala (e os do Bocek a da flecha, com o Frontier Overhaul).
+- **Os bots mantêm a mira em alvos em movimento:** a pé, a mira ficava atrás de um piloto correndo de lado. Agora ela
+  acompanha o alvo, mais nos bots que antecipam bem e em letalidade alta; mudar de direção ainda engana a mira.
+- **Os bots embarcam na nave de evacuação:** eles sabem onde a rampa vai ficar desde o começo do evac, então esperam ao
+  lado dela, cada um no seu ponto, lutando com quem aparecer, e só pulam quando têm velocidade para alcançar. Se não dá
+  para alcançar a nave do chão, eles procuram uma beirada ou um telhado de onde pular (veja os problemas conhecidos).
+- **Bots não ficam mais parados no pé das ladeiras:** a checagem que evita que eles caiam do mapa confundia subida íngreme
+  com buraco.
+- **Os bots aprendem quanto antecipar, pela distância:** cada tiro num alvo em movimento, acertando ou não, mostra o quanto
+  eles deviam ter mirado à frente. Isso fica guardado por arma e distância, de uma partida para a outra, e eles melhoram
+  de longe com a prática.
+- **Os bots não perdem mais a mira pela partida inteira:** em alguns mapas eles não achavam o botão de mirar e atiravam
+  tudo sem mirar.
+- **Os bots seguem em frente em vez de travar no caminho:** ao circular pelo mapa, eles muitas vezes escolhiam telhados sem
+  subida a pé e corriam em linha reta contra um morro ou uma parede (visto num spawn do Fracture, mas afetava a maioria dos
+  mapas). Agora escolhem lugares aonde dá para ir andando, chegam o mais perto possível quando há alguém num telhado
+  desses, não confundem mais terreno alto com telhado e desistem mais cedo de um caminho bloqueado. Eles também mantêm a
+  cabeça firme enquanto correm.
+- **Mais informação no `pilotbots.log`:** quando uma partida tem muito mais entidades do que o normal, ele lista quais são,
+  para achar a causa do crash dos problemas conhecidos.
+
+*Problemas conhecidos:*
+- O jogo pode fechar com `ED_Alloc: no free edicts` no Titan Free For All. Corrigido na 3.1.3.
+- Os bots ainda perdem o evac em alguns mapas, principalmente quando a nave espera em cima de um telhado (visto no
+  Airbase).
+
+**Novidades da 3.1.1:** requer o R1Delta 5.1.3, como a 3.1.0. Rode o instalador novo por cima da versão antiga. O que os
+bots aprenderam continua lá.
 
 *Novo:*
-- **Os bots reagem ao que veem:** um bot só vai atrás de um inimigo que ele percebeu. Um inimigo no campo de visão é
-  percebido depois de um instante, mais rápido quando está perto, se movendo rápido ou num Titã. Um inimigo bem atrás
-  do bot é ouvido, e quem atira nele é percebido na hora. Um inimigo que sai de vista vai sumindo da cabeça do bot em
-  uns dois segundos. A letalidade define o quanto os bots enxergam e a rapidez com que percebem: de 75° e devagar no
-  nível mais baixo a 135° e quase na hora no mais alto, então os bots de letalidade alta continuam difíceis como
-  antes. Os Capitães enxergam ainda mais (150°).
-- **Os bots aprendem a cada partida:** um segundo "cérebro" observa cada partida. Ele registra onde os jogadores são
-  vistos, morrem e matam em cada mapa, e como cada jogador joga: quanto fica parado ou faz wallrun e voa, a que
-  distância ganha e perde as trocas de tiro, que armas o matam e como terminam as partidas dele. Tudo é salvo a cada
-  2 minutos e no fim da partida em `%LOCALAPPDATA%\PilotBots\learning`, fora das pastas do jogo e da instalação, então
-  continua lá depois de atualizar o Pilot Bots, reinstalar ou atualizar o R1Delta. As partidas antigas pesam um pouco
-  menos a cada partida nova. Apague a pasta para começar do zero.
 - **Bots em mais 11 modos:** Pilot Skirmish, Live Fire, Titan Brawl Turbo, Titan Brawl Auto, Attrition Fireteam, Free For
   All, Gun Game, Burn Card Escalation, Titan Free For All, Titan Free For All Turbo e Wingman FFA. No Free For All e nas
   variantes, cada bot luta por si. No Fireteam os bots se dividem entre os quatro times, e no Wingman FFA o jogador ganha
@@ -504,7 +624,8 @@ rode o instalador de novo.
   NPCs são necessários. Às vezes eles ainda avançam, e aprendem o que funciona melhor. Quando um drone ou uma gunship atira,
   eles agora miram nele, e não na arma escondida dele.
 - **Recuo melhor:** o bot que recua a pé vai para o ponto mais próximo que o inimigo não vê, em vez de correr para longe em
-  campo aberto, atira de volta quando esse ponto está longe e espera lá, recarregando. O Cloak fica guardado para o recuo e
+  campo aberto, atira de volta quando esse ponto está longe e espera lá, recarregando. Ele escolhe a cobertura
+  a que dá para chegar quase toda fora da vista do inimigo e evita lugares onde os bots vivem morrendo. O Cloak fica guardado para o recuo e
   o Holograma o cobre com mais frequência; quem usa o Holograma no meio da luta continua lutando.
 - **Os bots terminam as lutas que podem vencer:** um bot ferido não larga mais um duelo só por estar ferido. Ele compara as
   duas vidas, quem está mirando em quem, quem está recarregando e quem mais está na luta, e só recua quando está perdendo e
@@ -519,6 +640,48 @@ rode o instalador de novo.
   sem atirar até chegar perto, e mandar o Holograma do Frontier Overhaul na frente ou atrás enquanto vão por outro lado.
   Com a Kraber ou a Longbow eles mantêm distância, preferem lugares altos e podem mudar de lugar depois de atirar. Quando
   fazer cada coisa, e de que distância atirar, é aprendido do mesmo jeito.
+- **Os bots sabem jogar Gun Game:** sem nada para atirar (o nível da faca), o bot corre para o chute e arremessa a faca com
+  mais frequência. Com a Archer ou o Grenade Launcher, ele chuta o piloto que está perto demais, em vez de atirar no
+  próprio pé.
+- **Mais no `pilotbots.log`:** o que matou os bots em cada partida (as mortes sem autor mostram a causa), que táticas vêm
+  dando certo, os tiros bloqueados em bots no Free For All e como vão os chutes no Gun Game.
+
+*Hotfixes:*
+- **Gun Game com o Frontier Overhaul, nível da faca:** a Throwing Knife do FO é arremessada pelo slot de ordnance, então o
+  modo não conseguia colocá-la na mão do jogador e o deixava de mãos vazias a cada renascimento. Agora a faca vai para o
+  slot de ordnance, com uma pistola descarregada na mão para permitir o corpo a corpo. Um abate com a faca, um chute ou
+  uma execução vence a partida.
+- **Gun Game com o Frontier Overhaul, Archer:** o modo dava à arma um mod de míssil guiado que o FO renomeou, então ela
+  precisava de trava e não atirava em pilotos. Agora ela recebe o mod do próprio FO.
+- **Os chutes dos bots acertam:** a maioria dos chutes de um bot num piloto em movimento não acertava nada, porque os bots
+  não têm a assistência de mira corpo a corpo que os jogadores têm. Agora o chute acerta o alvo até uns 3 metros, e só
+  conta como acerto se matar.
+- **Menos bots explodidos pelo próprio Grenade Launcher:** em todos os modos, o bot não atira mais com ele quando há uma
+  parede ou o chão ao alcance da explosão.
+- **Inimigos que pareciam aliados no Free For All:** o Holograma de um bot inimigo, ou o Titã de onde ele tinha saído, podia
+  aparecer no azul de aliado, e o Holograma não levava dano. Agora o Holograma pertence ao piloto dele, e os Hologramas e
+  Titãs vazios dos bots escondem a cor do time, como o modo faz com os jogadores.
+
+*Problemas conhecidos:*
+- Dos 11 modos novos, o Free For All e o Gun Game são os mais testados. Se algo der errado em outro, mande um relato com o
+  `r1delta\bin_delta\pilotbots.log`.
+
+**Novidades da 3.1.0:** requer o **R1Delta 5.1.3**. A atualização do R1Delta tira a mod (troca a pasta do cliente):
+rode o instalador de novo.
+
+*Novo:*
+- **Os bots reagem ao que veem:** um bot só vai atrás de um inimigo que ele percebeu. Um inimigo no campo de visão é
+  percebido depois de um instante, mais rápido quando está perto, se movendo rápido ou num Titã. Um inimigo bem atrás
+  do bot é ouvido, e quem atira nele é percebido na hora. Um inimigo que sai de vista vai sumindo da cabeça do bot em
+  uns dois segundos. A letalidade define o quanto os bots enxergam e a rapidez com que percebem: de 75° e devagar no
+  nível mais baixo a 135° e quase na hora no mais alto, então os bots de letalidade alta continuam difíceis como
+  antes. Os Capitães enxergam ainda mais (150°).
+- **Os bots aprendem a cada partida:** um segundo "cérebro" observa cada partida. Ele registra onde os jogadores são
+  vistos, morrem e matam em cada mapa, e como cada jogador joga: quanto fica parado ou faz wallrun e voa, a que
+  distância ganha e perde as trocas de tiro, que armas o matam e como terminam as partidas dele. Tudo é salvo a cada
+  2 minutos e no fim da partida em `%LOCALAPPDATA%\PilotBots\learning`, fora das pastas do jogo e da instalação, então
+  continua lá depois de atualizar o Pilot Bots, reinstalar ou atualizar o R1Delta. As partidas antigas pesam um pouco
+  menos a cada partida nova. Apague a pasta para começar do zero.
 - **Os Capitães usam o que foi aprendido:** um Capitão que entra contra um jogador que ele conhece se adapta a esse
   jogador. Quem fica parado é flanqueado, um jogador muito móvel enfrenta um Capitão mais cauteloso, e os outros são
   pressionados. O Capitão luta na distância em que esse jogador menos ganha e caça onde ele foi visto nesta partida e

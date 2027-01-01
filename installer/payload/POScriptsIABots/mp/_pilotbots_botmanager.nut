@@ -354,6 +354,9 @@ function BotReconcileThread()
 	// match leaves the lobby wait as soon as the first human is in.
 	if ( state < eGameState.WaitingForPlayers || state >= eGameState.WinnerDetermined )
 		return
+	// The bots were just kicked for a map change (sv_pilotbots.nut).
+	if ( ( "PilotBots_LeavingMapUntil" in getroottable() ) && Time() < PilotBots_LeavingMapUntil )
+		return
 
 	AdoptOrphanBots()
 
